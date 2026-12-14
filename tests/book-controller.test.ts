@@ -652,3 +652,14 @@ test('R6: a drag cannot start during a shot; hiding the page releases the shot',
   // Losing WebGL or switching to 2D ends it the same way.
   assert.equal(bookReducer(shot, { type: 'USE_2D' }).camera, 'settled');
 });
+
+test('fast corner drag/tap without token on TURN_DRAG_MOVE/TURN_RELEASE never locks pointerActive', () => {
+  let state = dragStart(openBook());
+  state = bookReducer(state, { type: 'TURN_DRAG_MOVE', gestureId: 7, sample: sample(5, 10, 0), progress: 0, activated: false });
+  state = bookReducer(state, { type: 'TURN_RELEASE', gestureId: 7, sample: sample(5, 20, 0), decision: 'cancel' });
+  assert.equal(state.gesture?.pointerActive, false);
+  assert.equal(state.phase, 'cancelSettling');
+  state = complete(complete(state, 'SETTLED'), 'SCENE_READY');
+  assert.equal(bookCanInteract(state), true);
+  assert.equal(state.gesture, null);
+});

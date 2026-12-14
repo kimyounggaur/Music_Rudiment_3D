@@ -1,3 +1,4 @@
+import type { MusicEvent } from '../../content/types.ts';
 import { PAGE_LOGICAL, PRINT_COLORS } from './pageLayout.ts';
 import type { FontSpec, LaidOutItem, PageLayout, Rect, TextLine } from './pageLayout.ts';
 import type { PrintIcon } from './pageSpec.ts';
@@ -9,7 +10,7 @@ import type { PrintIcon } from './pageSpec.ts';
  */
 export type Canvas2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 export interface NotationPainter {
-  draw(context: Canvas2D, key: string, rect: Rect, scale: number): void;
+  draw(context: Canvas2D, key: string, rect: Rect, scale: number, events?: readonly MusicEvent[], layoutScale?: number): void;
 }
 
 export function cssFont(font: FontSpec, scale: number): string {
@@ -67,7 +68,7 @@ export function drawIcon(context: Canvas2D, icon: PrintIcon, x: number, y: numbe
   context.restore();
 }
 
-function paintItem(context: Canvas2D, item: LaidOutItem, k: number, notation: NotationPainter): void {
+function paintItem(context: Canvas2D, item: LaidOutItem, k: number, notation: NotationPainter, layoutScale: number): void {
   switch (item.kind) {
     case 'text':
       drawLines(context, item.lines, k);
@@ -131,7 +132,7 @@ function paintItem(context: Canvas2D, item: LaidOutItem, k: number, notation: No
       break;
     }
     case 'notation':
-      notation.draw(context, item.key, item.rect, k);
+      notation.draw(context, item.key, item.rect, k, item.events, layoutScale);
       break;
     case 'entry': {
       // v3 R8: a contents row — a check when the lesson is done, the number, title, leader and folio.
@@ -248,6 +249,6 @@ export function paintPage(context: Canvas2D, layout: PageLayout, notation: Notat
   context.fillRect(0, 0, width, height);
   context.textBaseline = 'alphabetic';
   context.textAlign = 'start';
-  for (const item of layout.items) paintItem(context, item, k, notation);
+  for (const item of layout.items) paintItem(context, item, k, notation, layout.scale);
   context.restore();
 }

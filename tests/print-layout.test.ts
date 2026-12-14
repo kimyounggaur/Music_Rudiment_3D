@@ -32,12 +32,13 @@ test('every printed page lays out inside its margins with hotspots on the paper'
     const spec = pageSpecFor(pageId);
     // Open every flap: the fullest version of each page.
     const scene = sceneFor(pageId);
-    const layout = layoutPage(spec, contextFor(pageId, createLessonState(), { hints: { [`${scene}/questions`]: 1, [`${scene}/alternative`]: 1 } }), stubServices);
+    const layout = layoutPage(spec, contextFor(pageId, createLessonState(), { hints: { [`${scene}/answer`]: 1, [`${scene}/alternative`]: 1 } }), stubServices);
     const left = spec.side === 'right' ? PRINT_MARGINS.inner : PRINT_MARGINS.outer;
     const right = PAGE_LOGICAL.width - (spec.side === 'right' ? PRINT_MARGINS.outer : PRINT_MARGINS.inner);
     for (const item of layout.items) {
-      if (item.kind !== 'text') continue;
-      for (const line of item.lines) {
+      if (item.kind !== 'text' && item.kind !== 'stampSlot') continue;
+      const lines = item.kind === 'text' ? item.lines : item.label;
+      for (const line of lines) {
         assert.ok(within(line.x, left, right), `${pageId}: "${line.text}" starts outside the margins`);
         assert.ok(line.x + stubMeasure(line.text, line.font) <= right + 0.5, `${pageId}: "${line.text}" runs into the margin`);
       }
@@ -196,7 +197,7 @@ test('every printed character is covered by the bundled page-font subsets', asyn
   for (const lesson of states) for (const pageId of allPages) {
     const scene = sceneFor(pageId);
     for (const composeKind of ['note', 'rest'] as const) {
-      check(layoutPage(pageSpecFor(pageId), contextFor(pageId, lesson, { hints: { [`${scene}/questions`]: 1, [`${scene}/alternative`]: 1 }, ui: { composeKind },
+      check(layoutPage(pageSpecFor(pageId), contextFor(pageId, lesson, { hints: { [`${scene}/answer`]: 1, [`${scene}/alternative`]: 1 }, ui: { composeKind },
         playback: { state: 'paused', laneId: scene ? getScene(scene).lanes[0]!.laneId : null, activeEventId: null, error: '소리를 시작하지 못했습니다.' } }), stubServices));
     }
   }

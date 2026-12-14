@@ -15,20 +15,6 @@
     "https://github.com/steinbergmedia/bravura/blob/master/LICENSE.txt",
     "https://forums.steinberg.net/t/academico-open-font-license/114847"
   ],
-  "sourceAccessIssues": [
-    {
-      "action": "web.click",
-      "target": "https://github.com/vexflow/vexflow-fonts/tree/main/academico",
-      "error": "Failed to fetch restricted URL",
-      "status": "read failed; no retry or alternate path attempted"
-    },
-    {
-      "action": "web.click",
-      "target": "https://github.com/vexflow/vexflow-fonts/tree/main/bravura",
-      "error": "Failed to fetch restricted URL",
-      "status": "read failed; no retry or alternate path attempted"
-    }
-  ],
   "fonts": [
     {
       "key": "bravura",

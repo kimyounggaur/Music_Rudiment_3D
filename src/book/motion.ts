@@ -15,7 +15,7 @@ export function tween(from: number, to: number, duration: number, update: (value
   let frame = 0;
   let cancelled = false;
   const start = performance.now();
-  if (duration <= 0 || from === to) {
+  if (!Number.isFinite(duration) || duration <= 0 || from === to) {
     update(to);
     queueMicrotask(() => { if (!cancelled) complete(); });
   } else {
@@ -23,6 +23,7 @@ export function tween(from: number, to: number, duration: number, update: (value
       if (cancelled) return;
       const p = Math.min(1, (now - start) / duration);
       update(from + (to - from) * smoothStep(p));
+      if (cancelled) return;
       if (p === 1) complete(); else frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);

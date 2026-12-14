@@ -8,7 +8,7 @@ import { resolveShot } from './render/shots.ts';
 import type { ShotSpec } from './render/shots.ts';
 import type { FitResult, RigPose } from './render/cameraRig.ts';
 import { CLOSED_ANCHOR, closedFramePoints, OPEN_ANCHOR, openFramePoints, SCENE_EXTENT } from './render/bookFraming.ts';
-import { createForeEdgeTexture, createPaperMaterial } from './render/paperMaterial.ts';
+import { createForeEdgeTexture, createPaperMaterial, createPaperResources } from './render/paperMaterial.ts';
 import { createBookEnvironment } from './render/environment.ts';
 import type { BookEnvironment } from './render/environment.ts';
 import { createPostPipeline, tierPixelRatio } from './render/postPipeline.ts';
@@ -197,14 +197,15 @@ export function createBookStage(host: HTMLElement, options: StageOptions = {}): 
   const foreEdgeTexture = createForeEdgeTexture();
   ownedTextures.add(foreEdgeTexture);
   const foreEdge = ownMaterial(new MeshStandardMaterial({ color: '#ffffff', map: foreEdgeTexture, roughness: 0.96, metalness: 0 }));
-  const stackTop = ownMaterial(createPaperMaterial({ name: 'stack-top' }));
-  const leftMaterial = ownMaterial(createPaperMaterial({ name: 'page-left' }));
-  const rightMaterial = ownMaterial(createPaperMaterial({ name: 'page-right' }));
-  const leafFrontMaterial = ownMaterial(createPaperMaterial({ name: 'leaf-front' }));
-  const leafBackMaterial = ownMaterial(createPaperMaterial({ name: 'leaf-back' }));
+  const paperResources = createPaperResources();
+  const stackTop = ownMaterial(createPaperMaterial({ name: 'stack-top', resources: paperResources }));
+  const leftMaterial = ownMaterial(createPaperMaterial({ name: 'page-left', resources: paperResources }));
+  const rightMaterial = ownMaterial(createPaperMaterial({ name: 'page-right', resources: paperResources }));
+  const leafFrontMaterial = ownMaterial(createPaperMaterial({ name: 'leaf-front', resources: paperResources }));
+  const leafBackMaterial = ownMaterial(createPaperMaterial({ name: 'leaf-back', resources: paperResources }));
   // v3 R8: two more leaves for GO_TO (a pool of three; slot 0 is the ordinary turning leaf).
-  const poolFrontMaterials = [leafFrontMaterial, ownMaterial(createPaperMaterial({ name: 'leaf-front-1' })), ownMaterial(createPaperMaterial({ name: 'leaf-front-2' }))] as const;
-  const poolBackMaterials = [leafBackMaterial, ownMaterial(createPaperMaterial({ name: 'leaf-back-1' })), ownMaterial(createPaperMaterial({ name: 'leaf-back-2' }))] as const;
+  const poolFrontMaterials = [leafFrontMaterial, ownMaterial(createPaperMaterial({ name: 'leaf-front-1', resources: paperResources })), ownMaterial(createPaperMaterial({ name: 'leaf-front-2', resources: paperResources }))] as const;
+  const poolBackMaterials = [leafBackMaterial, ownMaterial(createPaperMaterial({ name: 'leaf-back-1', resources: paperResources })), ownMaterial(createPaperMaterial({ name: 'leaf-back-2', resources: paperResources }))] as const;
   const leafEdgeMaterial = ownMaterial(new MeshStandardMaterial({ color: BINDING_TOKENS.paperEdge, roughness: 0.96, metalness: 0 }));
   const artworkMaterial = ownMaterial(new MeshStandardMaterial({ color: '#ffffff', roughness: BINDING_TOKENS.coverRoughness, metalness: 0 }));
 
@@ -498,22 +499,35 @@ export function createBookStage(host: HTMLElement, options: StageOptions = {}): 
     return points;
   }
   let shotFit: { key: string; fit: FitResult } | null = null;
+  let cameraFitKey = '';
   function fitCamera(rect: DOMRect, safe: StageRect): void {
     // v3 R6: during a shot the reading fit stays as it was (suspendFit) and the camera blends from it
     // to the shot's own fit; t = 0 applies the reading fit result itself (exact return).
+    const viewport = { width, height };
+    const target = viewportCenter(rect);
+    const key = JSON.stringify([width, height, target, safe, pose]);
     const shot = state.shot && state.shot.t > 0 ? state.shot : null;
     if (!shot) shotFit = null;
     if (shot && layout && cameraFit) {
-      const viewport = { width, height };
-      const key = JSON.stringify([shot.spec.id, shot.side, width, height, safe]);
-      if (!shotFit || shotFit.key !== key) {
+      if (cameraFitKey !== key) {
+        if (!fitCache || fitCache.key !== key) {
+          const closed = fitDistance({ points: closedPoints, anchor: CLOSED_ANCHOR, target, safe, viewport, pose }).distance;
+          const open = balancedAnchor({ points: openPoints, anchor: OPEN_ANCHOR, target, safe, viewport, pose }, 1.6);
+          fitCache = { key, closed, open };
+        }
+        cameraFit = placeRig({ anchor: fitCache.open.anchor, target, safe, viewport, pose, distance: fitCache.open.distance, sceneExtent: SCENE_EXTENT });
+        cameraFitKey = key;
+      }
+      const shotKey = JSON.stringify([shot.spec.id, shot.side, width, height, safe]);
+      if (!shotFit || shotFit.key !== shotKey) {
         const points = shotPoints(shot);
         const fit = points.length ? resolveShot(shot.spec, points, viewport, safe, SCENE_EXTENT) : null;
         const finite = !!fit && [...fit.position.toArray(), ...fit.quaternion.toArray(), fit.fovDeg, fit.near, fit.far].every(Number.isFinite);
-        shotFit = finite ? { key, fit: fit! } : null;
+        shotFit = finite ? { key: shotKey, fit: fit! } : null;
       }
       appliedFit = shotFit ? blendTo(cameraFit, shotFit.fit, shot.t) : cameraFit;
       rig.apply(appliedFit, viewport);
+      environment.updateFog(appliedFit.distance);
       return;
     }
     // Pinch zoom belongs to the reader. Refitting to its smaller visual viewport
@@ -521,9 +535,6 @@ export function createBookStage(host: HTMLElement, options: StageOptions = {}): 
     if ((state.suspendFit || (window.visualViewport?.scale ?? 1) > 1.001) && layout && cameraFit) return;
     const progress = unitProgress(state.coverProgress);
     const intro = unitProgress(state.introProgress);
-    const target = viewportCenter(rect);
-    const viewport = { width, height };
-    const key = JSON.stringify([width, height, target, safe, pose]);
     if (!fitCache || fitCache.key !== key) {
       const closed = fitDistance({ points: closedPoints, anchor: CLOSED_ANCHOR, target, safe, viewport, pose }).distance;
       const open = balancedAnchor({ points: openPoints, anchor: OPEN_ANCHOR, target, safe, viewport, pose }, 1.6);
@@ -537,8 +548,10 @@ export function createBookStage(host: HTMLElement, options: StageOptions = {}): 
       distance = Math.max(distance, fitDistance({ points: visiblePoints, anchor, target, safe, viewport, pose }).distance);
     }
     cameraFit = placeRig({ anchor, target, safe, viewport, pose, distance, sceneExtent: SCENE_EXTENT });
+    cameraFitKey = key;
     appliedFit = cameraFit;
     rig.apply(cameraFit, viewport);
+    environment.updateFog(cameraFit.distance);
   }
   function render(): void {
     pendingFrame = null;
@@ -684,6 +697,7 @@ export function createBookStage(host: HTMLElement, options: StageOptions = {}): 
     pointerProjection(clientX, clientY, grabbedOffsetX = 0) {
       if (disposed || !layout) return null;
       const rect = renderer.domElement.getBoundingClientRect();
+      if (!(rect.width > 0 && rect.height > 0)) return null;
       pointer.set((clientX - rect.left) / rect.width * 2 - 1, 1 - (clientY - rect.top) / rect.height * 2);
       raycaster.setFromCamera(pointer, camera);
       dragPlane.constant = -rightSurfaceY;
@@ -717,6 +731,7 @@ export function createBookStage(host: HTMLElement, options: StageOptions = {}): 
     pickScene(clientX, clientY, targets) {
       if (disposed || !sceneAnchor.visible || state.turn || sceneWindow?.visible === false) return null;
       const rect = renderer.domElement.getBoundingClientRect();
+      if (!(rect.width > 0 && rect.height > 0)) return null;
       pointer.set((clientX - rect.left) / rect.width * 2 - 1, 1 - (clientY - rect.top) / rect.height * 2);
       scene.updateMatrixWorld(true);
       raycaster.setFromCamera(pointer, camera);
@@ -735,6 +750,7 @@ export function createBookStage(host: HTMLElement, options: StageOptions = {}): 
       const targets = flaps.targets();
       if (disposed || !targets.length || state.turn) return null;
       const rect = renderer.domElement.getBoundingClientRect();
+      if (!(rect.width > 0 && rect.height > 0)) return null;
       pointer.set((clientX - rect.left) / rect.width * 2 - 1, 1 - (clientY - rect.top) / rect.height * 2);
       scene.updateMatrixWorld(true);
       raycaster.setFromCamera(pointer, camera);
@@ -781,6 +797,7 @@ export function createBookStage(host: HTMLElement, options: StageOptions = {}): 
       ownedGeometries.forEach(geometry => geometry.dispose());
       ownedMaterials.forEach(material => material.dispose());
       ownedTextures.forEach(texture => texture.dispose());
+      paperResources.dispose();
       environment.dispose();
       post.dispose();
       renderer.renderLists.dispose();

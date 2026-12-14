@@ -120,8 +120,8 @@ export function BookNotation({
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const preferredWidth = Number.isFinite(width) ? Math.max(96, Math.min(4096, Math.round(width))) : 240;
   const requestedWidth = containerWidth > 0 ? Math.max(96, Math.min(preferredWidth, containerWidth)) : preferredWidth;
-  const request = useMemo(() => ({ events, requestedWidth, keySignature, contentRevision, preparationEpoch, retry }),
-    [events, requestedWidth, keySignature, contentRevision, preparationEpoch, retry]);
+  const request = useMemo(() => ({ events, requestedWidth, keySignature, preparationEpoch, retry }),
+    [events, requestedWidth, keySignature, preparationEpoch, retry]);
   const currentRequest = useRef<object | null>(null);
   const status = renderResult?.request === request ? renderResult.status : 'pending';
   const ready = status === 'ready';
@@ -191,7 +191,22 @@ export function BookNotation({
     }
   }, []);
 
-  useEffect(() => { highlight(); }, [selectedEventId, activeEventIds, highlight]);
+  const activeKey = activeEventIds.join('\0');
+  useEffect(() => { highlight(); }, [selectedEventId, activeKey, highlight]);
+
+  const clickable = Boolean(onSelect);
+  useEffect(() => {
+    for (const item of renderedRef.current) {
+      if (item.element) (item.element as SVGElement).style.cursor = clickable ? 'pointer' : 'default';
+    }
+  }, [clickable]);
+
+  useEffect(() => {
+    const drawing = artifactRef.current;
+    if (!drawing) return;
+    drawing.revision = contentRevision;
+    drawing.svg.dataset.notationRevision = String(contentRevision);
+  }, [contentRevision]);
 
   useEffect(() => {
     let alive = true;
@@ -212,7 +227,7 @@ export function BookNotation({
     void ensureBookNotationReady().then(runtime => {
       if (!alive || currentRequest.current !== request) return;
       try {
-        const { events, requestedWidth, keySignature, contentRevision } = request;
+        const { events, requestedWidth, keySignature } = request;
         const validation = validateEvents(events);
         if (!validation.valid) throw new Error('음악 데이터가 유효하지 않아 악보를 표시하지 못했습니다.');
         if (events.some(event => (event.notation.dots ?? 0) !== 0 || event.notation.tuplet || !(event.notation.type in durations))) {
@@ -280,7 +295,7 @@ export function BookNotation({
           }
           return { id: event.id, x: box.getX(), y: box.getY(), width: box.getW(), height: box.getH(), element };
         });
-        artifactRef.current = { svg, width: drawWidth, height: drawHeight, runtime, request, revision: contentRevision };
+        artifactRef.current = { svg, width: drawWidth, height: drawHeight, runtime, request, revision: latest.current.contentRevision };
         setOverflowing(drawWidth > (scrollRef.current?.clientWidth || requestedWidth) + 1);
         highlight();
         setRenderResult({ request, status: 'ready' });

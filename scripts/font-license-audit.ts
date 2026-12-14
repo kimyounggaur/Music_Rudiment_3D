@@ -75,16 +75,32 @@ function namesFromWoff2(bytes: Buffer): { tables: Table[]; records: NameRecord[]
   return { tables, records, decompressedBytes: decompressed.length };
 }
 
+const writeMode = process.argv.includes('--write');
+
+async function syncOrVerifyFile(filePath: string, expected: Buffer): Promise<void> {
+  if (writeMode) {
+    await writeFile(filePath, expected);
+    return;
+  }
+  let actual: Buffer;
+  try {
+    actual = await readFile(filePath);
+  } catch {
+    assert.fail(`Missing ${filePath}; run font-license-audit.ts with --write to generate license notices.`);
+  }
+  assert.ok(actual.equals(expected), `Outdated ${filePath}; run font-license-audit.ts with --write to update license notices.`);
+}
+
 const root = resolve('node_modules/vexflow');
 const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8')) as { name: string; version: string; license: string };
 assert.equal(pkg.name, 'vexflow'); assert.equal(pkg.version, '5.0.0');
 const fonts = [];
 const notices: { font: string; sourceNameId: number; file: string; sha256: string }[] = [];
-await mkdir('public/licenses', { recursive: true });
+if (writeMode) await mkdir('public/licenses', { recursive: true });
 const wrapperNotices = [];
 for (const [source, file] of [['LICENSE', 'VexFlow-MIT.txt'], ['AUTHORS.md', 'VexFlow-AUTHORS.md']]) {
   const bytes = await readFile(resolve(root, source!));
-  await writeFile(resolve('public/licenses', file!), bytes);
+  await syncOrVerifyFile(resolve('public/licenses', file!), bytes);
   wrapperNotices.push({ source: `node_modules/vexflow/${source}`, file, sha256: createHash('sha256').update(bytes).digest('hex') });
 }
 for (const name of ['bravura', 'academico', 'academicobold']) {
@@ -104,13 +120,13 @@ for (const name of ['bravura', 'academico', 'academicobold']) {
     && license.includes('PERMISSION & CONDITIONS') && license.includes('TERMINATION') && license.includes('DISCLAIMER'), 'Complete embedded OFL notice required');
   const noticeFile = name === 'bravura' ? 'Bravura-OFL.txt' : name === 'academico' ? 'Academico-OFL.txt' : 'Academico-Bold-OFL.txt';
   const legalBytes = Buffer.from(license + '\n', 'utf8');
-  await writeFile(resolve('public/licenses', noticeFile), legalBytes);
+  await syncOrVerifyFile(resolve('public/licenses', noticeFile), legalBytes);
   notices.push({ font: name, sourceNameId: 13, file: noticeFile, sha256: createHash('sha256').update(legalBytes).digest('hex') });
   if (copyright !== license) {
     // Preserve conflicting/different embedded copyright text, rather than silently choosing a year.
     const file = name === 'academicobold' ? 'Academico-Bold-nameID0-notice.txt' : `${name}-nameID0-notice.txt`;
     const bytes = Buffer.from(copyright + '\n', 'utf8');
-    await writeFile(resolve('public/licenses', file), bytes);
+    await syncOrVerifyFile(resolve('public/licenses', file), bytes);
     notices.push({ font: name, sourceNameId: 0, file, sha256: createHash('sha256').update(bytes).digest('hex') });
   }
   fonts.push({ key: name, source: path, sourceSha256: createHash('sha256').update(source).digest('hex'),
@@ -122,17 +138,16 @@ for (const name of ['bravura', 'academico', 'academicobold']) {
     copyrightFirstLines: metadata.copyright.map(text => text.split('\n')[0]), licenseFirstLines: metadata.licenseDescription.map(text => text.split('\n')[0]),
     licenseUrl: metadata.licenseUrl, noticeFile }, null, 2));
 }
-await writeFile('public/licenses/font-metadata.json', JSON.stringify({
-  auditDate: '2026-10-26', package: { name: pkg.name, version: pkg.version, wrapperLicense: pkg.license },
-  method: 'Static data-URL extraction; WOFF2 directory and Brotli stream parsed; SFNT name table read. No package JS executed or font rewritten.',
-  references: ['https://www.w3.org/TR/2024/REC-WOFF2-20240808/', 'https://learn.microsoft.com/en-us/typography/opentype/spec/name'],
-  legalReferences: ['https://openfontlicense.org/open-font-license-official-text/', 'https://github.com/steinbergmedia/bravura/blob/master/LICENSE.txt', 'https://forums.steinberg.net/t/academico-open-font-license/114847'],
-  sourceAccessIssues: [
-    { action: 'web.click', target: 'https://github.com/vexflow/vexflow-fonts/tree/main/academico', error: 'Failed to fetch restricted URL', status: 'read failed; no retry or alternate path attempted' },
-    { action: 'web.click', target: 'https://github.com/vexflow/vexflow-fonts/tree/main/bravura', error: 'Failed to fetch restricted URL', status: 'read failed; no retry or alternate path attempted' },
-  ],
-  fonts, notices, wrapperNotices,
-}, null, 2) + '\n', 'utf8');
+await syncOrVerifyFile(
+  'public/licenses/font-metadata.json',
+  Buffer.from(JSON.stringify({
+    auditDate: '2026-10-26', package: { name: pkg.name, version: pkg.version, wrapperLicense: pkg.license },
+    method: 'Static data-URL extraction; WOFF2 directory and Brotli stream parsed; SFNT name table read. No package JS executed or font rewritten.',
+    references: ['https://www.w3.org/TR/2024/REC-WOFF2-20240808/', 'https://learn.microsoft.com/en-us/typography/opentype/spec/name'],
+    legalReferences: ['https://openfontlicense.org/open-font-license-official-text/', 'https://github.com/steinbergmedia/bravura/blob/master/LICENSE.txt', 'https://forums.steinberg.net/t/academico-open-font-license/114847'],
+    fonts, notices, wrapperNotices,
+  }, null, 2) + '\n', 'utf8'),
+);
 
 // v3 R9: the printed page fonts are OFL subsets renamed under condition 3 (Reserved Font Names):
 // the notice lists both, each WOFF2 carries only the new family name and keeps its licence record.
@@ -143,7 +158,8 @@ for (const [file, family] of [['book-sans-regular.subset.woff2', 'Book Sans'], [
   const inspected = namesFromWoff2(await readFile(resolve('public/fonts', file)));
   const families = [...new Set(inspected.records.filter(record => record.nameId === 1 || record.nameId === 16).map(record => record.text))];
   assert.ok(families.length > 0 && families.every(name => name.startsWith(family)), `${file}: only the renamed family ${family} (found ${families.join(', ')})`);
-  assert.ok(!families.some(name => /Pretendard|Noto|Source/.test(name)), `${file}: a Reserved Font Name is still the family name`);
+  const identityNames = [...new Set(inspected.records.filter(record => [1, 3, 4, 6, 16, 17, 18, 21, 22].includes(record.nameId)).map(record => record.text))];
+  assert.ok(!identityNames.some(name => /Pretendard|Noto|Source/.test(name)), `${file}: a Reserved Font Name is still present in font naming records`);
   const licence = inspected.records.find(record => record.nameId === 13)?.text ?? '';
   assert.ok(/Open Font License|OFL/i.test(licence), `${file}: the OFL licence record must be kept`);
   console.log(JSON.stringify({ pageFont: file, family: families, licence: licence.split('\n')[0] }));

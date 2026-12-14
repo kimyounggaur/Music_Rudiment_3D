@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Box3, BufferGeometry, Material, Mesh, PerspectiveCamera, Raycaster, Vector2, Vector3 } from 'three';
+import { Box3, BufferGeometry, Material, Mesh, PerspectiveCamera, Raycaster, RGBADepthPacking, Vector2, Vector3 } from 'three';
 import { attachFigureControls, createInkFigure, figureControlsOf, sumFigureStats } from '../src/book/figures/figure.ts';
 import { INK } from '../src/book/figures/inkLines.ts';
 import { createPaperFillDepthMaterial, createPaperFillMaterial, patchPaperFillDepthShader, patchPaperFillShader } from '../src/book/figures/paperFill.ts';
@@ -210,6 +210,7 @@ test('paper fill patches hatching, reveal and glow into the standard shader, and
     assert.equal(material.hatch, true);
     assert.equal(material.color.getHexString(), 'fbf6ec');
     assert.notEqual(material.customProgramCacheKey(), createPaperFillMaterial({ hatch: false }).customProgramCacheKey());
+    assert.equal(depth.depthPacking, RGBADepthPacking);
     assert.equal(depth.customProgramCacheKey(), 'v3-paper-fill-depth-1');
   } finally { material.dispose(); depth.dispose(); }
 });

@@ -630,3 +630,25 @@ test('91 BPM PCM quantization preserves silent rest boundaries to within one sam
   assert.ok(firstNoteFrame / rate >= secondOnset && firstNoteFrame / rate - secondOnset < 1 / rate);
   engine.dispose();
 });
+
+test('play right after logical end before timer fires starts playback, stop clears errors, and loop boundary position stays consistent with cycleAt', async () => {
+  const { engine, context } = setup();
+  const first = await engine.play(quarters(), { revision: 1 });
+  context.currentTime = first.startTime! + first.logicalDuration + 0.005;
+  const restarted = await engine.play(quarters(), { revision: 2 });
+  assert.equal(restarted.state, 'playing');
+  assert.equal(restarted.sessionId, 2);
+
+  engine.stop('revision-mismatch');
+  await engine.play(quarters(), { revision: -1 });
+  assert.equal(engine.getPlaybackSnapshot().state, 'error');
+  engine.stop('page-navigation');
+  assert.equal(engine.getPlaybackSnapshot().error, null);
+
+  context.currentTime = 1000.0;
+  const looped = await engine.play(quarters(), { loop: true, revision: 3 });
+  context.currentTime = looped.startTime! + looped.logicalDuration;
+  const atBoundary = engine.getPlaybackSnapshot();
+  assert.equal(atBoundary.currentPosition, 0);
+  engine.dispose();
+});

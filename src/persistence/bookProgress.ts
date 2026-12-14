@@ -115,17 +115,33 @@ export function validateBookProgress(input: unknown): Result<BookProgressEnvelop
     if (!learning.ok) return learning;
     if (!isObject(input.sceneTempos) || !exact(input.sceneTempos, sceneIds)
       || !isObject(input.achievements) || !exact(input.achievements, sceneIds)) return no('SCENE_METADATA', '여섯 장면의 템포와 성취 기록이 필요합니다.');
+    const sceneTempos = {} as Record<SceneId, 60 | 90 | 120>;
     const achievements = {} as Record<SceneId, BookAchievement>;
     for (const id of sceneIds) {
       const tempo = input.sceneTempos[id];
-      if (id === 'scene-5' ? tempo !== 60 && tempo !== 120 : tempo !== 90) return no('TEMPO', '장면에서 지원하는 템포만 저장할 수 있습니다.', `$.sceneTempos.${id}`);
+      if (id === 'scene-5') {
+        if (tempo !== 60 && tempo !== 120) return no('TEMPO', '장면에서 지원하는 템포만 저장할 수 있습니다.', `$.sceneTempos.${id}`);
+        sceneTempos[id] = tempo;
+      } else {
+        if (tempo !== 90) return no('TEMPO', '장면에서 지원하는 템포만 저장할 수 있습니다.', `$.sceneTempos.${id}`);
+        sceneTempos[id] = tempo;
+      }
       const achievement = input.achievements[id];
       if (!isObject(achievement) || !exact(achievement, ['current', 'ever'])
         || typeof achievement.current !== 'boolean' || typeof achievement.ever !== 'boolean') return no('ACHIEVEMENT', '현재/과거 성취 기록을 확인해 주세요.');
       const current = isSceneComplete(learning.value, id);
       achievements[id] = { current, ever: achievement.ever || current };
     }
-    const serialized = JSON.stringify({ ...input, achievements });
+    const { currentSceneId: _discarded, ...preferences } = shared.value.preferences;
+    void _discarded;
+    const serialized = JSON.stringify({
+      progressSchemaVersion: 2, bookUiVersion: BOOK_UI_VERSION, lessonSchemaVersion: LESSON_SCHEMA_VERSION,
+      lessonId: shared.value.lessonId, contentVersion: shared.value.contentVersion, savedAt: shared.value.savedAt,
+      lastStableSpreadId: spreadId,
+      studentPatterns: shared.value.studentPatterns, sceneProgress: shared.value.sceneProgress,
+      supportLevel: shared.value.supportLevel, attempts: shared.value.attempts, hints: shared.value.hints,
+      sceneTempos, achievements, preferences,
+    });
     if (new TextEncoder().encode(serialized).byteLength > MAX_IMPORT_BYTES) return no('FILE_SIZE', '학습 기록은1MiB 이하이어야 합니다.');
     return ok(JSON.parse(serialized) as BookProgressEnvelope);
   } catch { return no('BOOK_VALIDATION', '책 기록을 검증하지 못했습니다. 기존 원문을 유지합니다.'); }

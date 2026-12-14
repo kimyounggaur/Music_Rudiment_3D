@@ -112,7 +112,7 @@ export function reduceLesson(state: LessonState, command: LessonCommand, options
     return freezeDeep({ ...state, currentSceneId: command.sceneId, revision: state.revision + 1, feedback: '' });
   }
   if (command.type === 'selectLane') {
-    if (!current.patterns[command.laneId]) return fail(state, '알 수 없는 레인입니다.');
+    if (!Object.hasOwn(current.patterns, command.laneId)) return fail(state, '알 수 없는 레인입니다.');
     return updateScene(state, { ...current, activeLaneId: command.laneId, selectedEventId: current.patterns[command.laneId]!.events[0]?.id ?? null });
   }
   if (command.type === 'select') {
@@ -125,7 +125,7 @@ export function reduceLesson(state: LessonState, command: LessonCommand, options
     return freezeDeep({ ...state, supportLevel: command.level, revision: state.revision + 1, feedback: '지원 수준을 바꿨어요. 만든 리듬은 유지됩니다.' });
   }
   if (command.type === 'observeLane') {
-    if (!current.patterns[command.laneId] || !['text', 'listened'].includes(command.mode)) return fail(state, '관찰 기록을 확인하세요.');
+    if (!Object.hasOwn(current.patterns, command.laneId) || !['text', 'listened'].includes(command.mode)) return fail(state, '관찰 기록을 확인하세요.');
     const old = current.observedLanes[command.laneId];
     return updateScene(state, { ...current, observedLanes: { ...current.observedLanes, [command.laneId]: old === 'listened' ? old : command.mode } }, command.mode === 'text' ? '소리 없는 설명을 확인했어요. 청취 기록과 구분합니다.' : '레인 재생을 끝까지 확인했어요.');
   }
@@ -134,7 +134,10 @@ export function reduceLesson(state: LessonState, command: LessonCommand, options
     if (!question || !question.options.some(x => x.value === command.value)) return fail(state, '문항과 선택지를 확인하세요.');
     return updateScene(state, { ...current, answers: { ...current.answers, [command.questionId]: command.value } }, command.value === question.correctValue ? question.explanation : '다시 관찰하고 비교해 보세요. ' + question.explanation);
   }
-  if (command.type === 'explain') return updateScene(state, { ...current, explanationSelfCheck: command.checked }, command.checked ? '설명을 스스로 확인했어요. 자동 의미 채점은 하지 않습니다.' : '설명 자기 확인을 해제했어요.');
+  if (command.type === 'explain') {
+    if (state.currentSceneId !== 'scene-6' || typeof command.checked !== 'boolean') return fail(state, '설명 자기 확인은 마지막 장면에서 할 수 있어요.');
+    return updateScene(state, { ...current, explanationSelfCheck: command.checked }, command.checked ? '설명을 스스로 확인했어요. 자동 의미 채점은 하지 않습니다.' : '설명 자기 확인을 해제했어요.');
+  }
   if (command.type === 'setTempo') {
     if (state.currentSceneId !== 'scene-5' || ![60, 120].includes(command.bpm)) return fail(state, '비교 장면에서60과120을 선택하세요.');
     return updateScene(state, { ...current, tempo: command.bpm }, '템포를 바꿨어요. 음가 비율은 그대로예요.');
@@ -157,6 +160,7 @@ export function reduceLesson(state: LessonState, command: LessonCommand, options
     if (state.currentSceneId === 'scene-3' && (! [4, 8, 16].includes(normalized.d) || command.kind !== 'note')) return fail(state, '조합 과제는1/4·1/8·1/16 음표를 사용해요.');
     const total = add(sum(events.map(x => x.duration)), normalized);
     if (cmp(total, frac(1, 1)) > 0) { const excess = add(total, frac(-1, 1)); return fail(state, `한 마디를${excess.n}/${excess.d}만큼 넘어서 추가하지 않았어요.`); }
+    if (!Number.isSafeInteger(state.nextId) || state.nextId > 1_000_000) return fail(state, '편집 횟수 상한에 도달했습니다.');
     const id = `edit-${state.currentSceneId}-${current.activeLaneId}-${state.nextId}`;
     const event = makePattern(id, [{ duration: normalized, kind: command.kind }])[0]!;
     return commit(state, [...events, { ...event, id }], id, '블록을 추가했어요.', state.nextId + 1);
@@ -169,6 +173,7 @@ export function reduceLesson(state: LessonState, command: LessonCommand, options
     if (!event) return fail(state, '나눌 블록을 선택하세요.');
     if (cmp(event.duration, frac(1, 16)) <= 0) return fail(state, '16분음표보다 작게 나눌 수 없어요.');
     const half = div(event.duration, frac(2, 1));
+    if (!Number.isSafeInteger(state.nextId) || state.nextId > 1_000_000) return fail(state, '편집 횟수 상한에 도달했습니다.');
     const childId = `edit-${state.currentSceneId}-${current.activeLaneId}-${state.nextId}`;
     const children = makePattern(childId, [{ duration: half }, { duration: half }]);
     return commit(state, [...events.slice(0, index), ...children, ...events.slice(index + 1)], children[0]!.id, '선택한 길이를 둘로 나눴어요. 전체 합은 같아요.', state.nextId + 1);
@@ -183,6 +188,7 @@ export function reduceLesson(state: LessonState, command: LessonCommand, options
     const duration = add(a.duration, b.duration);
     let notation;
     try { notation = notationForDuration(duration); } catch { return fail(state, '합친 길이는 지원하지 않아요.'); }
+    if (!Number.isSafeInteger(state.nextId) || state.nextId > 1_000_000) return fail(state, '편집 횟수 상한에 도달했습니다.');
     const id = `edit-${state.currentSceneId}-${current.activeLaneId}-${state.nextId}`;
     return commit(state, [...events.slice(0, index), { ...a, id, duration, notation }, ...events.slice(index + 2)], id, '두 어택을 하나로 합쳤어요. 붙임줄과는 다른 조작이에요.', state.nextId + 1);
   }

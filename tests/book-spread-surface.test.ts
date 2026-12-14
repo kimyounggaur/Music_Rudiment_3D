@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Vector3 } from 'three';
 import {
   BOOK_DIMENSIONS, createSpreadPageGeometry, createStackGeometry, curvedLeafPoint, leafPoint, SPREAD_PROFILE,
   spreadAmplitude, spreadHeight, stackHeights,
@@ -101,6 +102,29 @@ test('stack tops follow the page profile, staying one page-lift below the printe
     assert.equal(stack.groups.length, 2);
     stack.dispose(); page.dispose();
   }
+});
+
+test('stack side-strip triangles wind outward to match their vertex normals', () => {
+  const stack = createStackGeometry(W, H, 'start', 0.12, spreadAmplitude(0.12));
+  try {
+    const position = stack.getAttribute('position');
+    const normal = stack.getAttribute('normal');
+    const index = stack.getIndex()!;
+    const sideGroup = stack.groups[1]!;
+    const a = new Vector3(), b = new Vector3(), c = new Vector3();
+    const edge1 = new Vector3(), edge2 = new Vector3(), face = new Vector3(), vn = new Vector3();
+    for (let i = sideGroup.start; i < sideGroup.start + sideGroup.count; i += 3) {
+      const i0 = index.getX(i), i1 = index.getX(i + 1), i2 = index.getX(i + 2);
+      a.fromBufferAttribute(position, i0);
+      b.fromBufferAttribute(position, i1);
+      c.fromBufferAttribute(position, i2);
+      edge1.subVectors(b, a);
+      edge2.subVectors(c, a);
+      face.crossVectors(edge1, edge2);
+      vn.fromBufferAttribute(normal, i0);
+      assert.ok(face.dot(vn) > 0, `side triangle at index ${i} is wound inward`);
+    }
+  } finally { stack.dispose(); }
 });
 
 test('quality tiers: high adds AO, medium drops AO, low renders directly; pixel ratio is capped', () => {

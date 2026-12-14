@@ -85,7 +85,7 @@ export function durationBoundaries(events: readonly DurationEvent[]): number[] {
 export function createDurationFigure(initialEvents: readonly DurationEvent[], options: DurationFigureOptions = {}): DurationFigure {
   const surface = options.surface ?? (() => 0);
   const labels = options.labels ?? true;
-  const figure = createInkFigure('duration', { surface: options.surface, hatch: options.hatch, floor: options.floor });
+  const figure = createInkFigure('duration', { surface: options.surface, hatch: options.hatch, floor: options.floor, invalidate: options.invalidate });
   const { group } = figure;
   const views = new Map<string, FigureEventView>();
   const pickTargets: Mesh[] = [];

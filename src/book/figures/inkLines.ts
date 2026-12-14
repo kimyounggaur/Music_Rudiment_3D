@@ -1,4 +1,4 @@
-import { Color, DynamicDrawUsage, InstancedBufferAttribute, InstancedInterleavedBuffer, InterleavedBufferAttribute } from 'three';
+import { Box3, Color, DynamicDrawUsage, InstancedBufferAttribute, InstancedInterleavedBuffer, InterleavedBufferAttribute, Sphere, Vector3 } from 'three';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
@@ -57,8 +57,11 @@ varying float vSegmentT;
 `;
 /** A segment is inked from its start: pixels past the pen's local progress are not drawn yet. */
 export const INK_FRAGMENT_REVEAL = /* glsl */`
-  float inkLocal = ( uReveal - vReveal.x ) / max( vReveal.y, 1e-4 );
-  if ( uReveal <= 0.0 || inkLocal < vSegmentT ) discard;
+  if ( uReveal <= 0.0 ) discard;
+  if ( uReveal < 1.0 ) {
+    float inkLocal = ( uReveal - vReveal.x ) / max( vReveal.y, 1e-4 );
+    if ( inkLocal < vSegmentT ) discard;
+  }
 `;
 
 export type ShaderSource = { uniforms: Record<string, unknown>; vertexShader: string; fragmentShader: string };
@@ -209,6 +212,29 @@ export class InkLines {
     geometry.setAttribute('instanceDistanceEnd', new InterleavedBufferAttribute(buffers.distances, 1, 1));
     geometry.setAttribute('instanceReveal', buffers.reveal);
     geometry.instanceCount = 0;
+    const point = new Vector3();
+    geometry.computeBoundingBox = function () {
+      if (this.boundingBox === null) this.boundingBox = new Box3();
+      const box = this.boundingBox;
+      box.makeEmpty();
+      const active = Math.min(this.instanceCount, capacity);
+      const pos = buffers.positions.array as Float32Array;
+      for (let i = 0; i < active; i += 1) {
+        const o = i * 6;
+        box.expandByPoint(point.set(pos[o]!, pos[o + 1]!, pos[o + 2]!));
+        box.expandByPoint(point.set(pos[o + 3]!, pos[o + 4]!, pos[o + 5]!));
+      }
+    };
+    geometry.computeBoundingSphere = function () {
+      if (this.boundingSphere === null) this.boundingSphere = new Sphere();
+      this.computeBoundingBox();
+      if (this.boundingBox!.isEmpty()) {
+        this.boundingSphere.center.set(0, 0, 0);
+        this.boundingSphere.radius = 0;
+        return;
+      }
+      this.boundingBox!.getBoundingSphere(this.boundingSphere);
+    };
     return buffers;
   }
 
@@ -239,7 +265,9 @@ export class InkLines {
       f.set(flatStart, index * 6); f.set(flatEnd, index * 6 + 3);
       const tone = Math.max(0, Math.min(1, segment.tone ?? 0));
       this.#mix.copy(this.#ink).lerp(this.#paper, tone);
-      c.set([this.#mix.r, this.#mix.g, this.#mix.b, this.#mix.r, this.#mix.g, this.#mix.b], index * 6);
+      const o = index * 6;
+      c[o] = this.#mix.r; c[o + 1] = this.#mix.g; c[o + 2] = this.#mix.b;
+      c[o + 3] = this.#mix.r; c[o + 4] = this.#mix.g; c[o + 5] = this.#mix.b;
       // Continuous dash phase along the set, measured on the standing drawing (three's convention).
       const length = Math.hypot(segment.end[0] - segment.start[0], segment.end[1] - segment.start[1], segment.end[2] - segment.start[2]);
       d[index * 2] = distance; d[index * 2 + 1] = distance + length;

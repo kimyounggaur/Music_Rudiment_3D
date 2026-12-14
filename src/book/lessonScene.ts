@@ -197,7 +197,7 @@ export function createLessonScene(sceneId: BookLessonSceneId, initialLesson: Les
     }
     if (sceneId === 'scene-3') {
       // The half-bar target, dashed in ink across all three lanes (world units).
-      guide = createInkFigure('half-target', { surface: paper, floor: INK.floor * SCALE, dash: SCALE });
+      guide = createInkFigure('half-target', { surface: paper, floor: INK.floor * SCALE, dash: SCALE, invalidate: options.invalidate });
       const x = INSET_X + WIDTH / 2, z = LESSON_LANE_Z[sceneId];
       guide.rebuild(builder => builder.line([[x, 0, z[0]! + SCALE * DURATION_FIGURE.backZ], [x, 0, z.at(-1)! + SCALE * DURATION_FIGURE.tickTo]],
         { onPaper: true, dashed: true, tone: 0.1 }));

@@ -153,8 +153,8 @@ export function createStackGeometry(width: number, height: number, spine: SpineS
   let cursor = top;
   strip(cursor, columns, false); cursor += (columns + 1) * 2; // front (z = +h/2)
   strip(cursor, columns, true); cursor += (columns + 1) * 2; // back (z = -h/2)
-  strip(cursor, rows, true); cursor += (rows + 1) * 2; // x = 0 edge
-  strip(cursor, rows, false); // x = width edge
+  strip(cursor, rows, false); cursor += (rows + 1) * 2; // x = 0 edge
+  strip(cursor, rows, true); // x = width edge
   geometry.addGroup(topCount, indices.length - topCount, 1);
   geometry.setIndex(indices);
   updateStackGeometry(geometry, width, height, spine, thickness, amplitude);

@@ -18,6 +18,7 @@ import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { SceneHost } from './SceneHost.ts';
 import { reduceLesson, sceneState } from '../lesson/controller.ts';
 import type { LessonCommand, LessonState } from '../lesson/controller.ts';
+import type { SceneId } from '../content/types.ts';
 import type { LessonScene } from './lessonScene.ts';
 import { LessonLeftPage, LessonRightPage } from './LessonPages.tsx';
 import { useBookAudio } from './useBookAudio.ts';
@@ -48,7 +49,20 @@ const COVER_PRELOAD = Object.freeze({ waiting: 0.25, fonts: 0.4, notation: 0.65,
 const PRESS_SLOP = 8;
 const playingState = (state: string | undefined) => state === 'starting' || state === 'playing' || state === 'paused';
 
+const sameQuad = (a: StageLayout['left'], b: StageLayout['left']) =>
+  Math.abs(a.tl.x - b.tl.x) <= 0.05 && Math.abs(a.tl.y - b.tl.y) <= 0.05
+  && Math.abs(a.tr.x - b.tr.x) <= 0.05 && Math.abs(a.tr.y - b.tr.y) <= 0.05
+  && Math.abs(a.br.x - b.br.x) <= 0.05 && Math.abs(a.br.y - b.br.y) <= 0.05
+  && Math.abs(a.bl.x - b.bl.x) <= 0.05 && Math.abs(a.bl.y - b.bl.y) <= 0.05;
+const sameStageLayout = (a: StageLayout | null, b: StageLayout) => !!a
+  && Math.abs(a.width - b.width) <= 0.05 && Math.abs(a.height - b.height) <= 0.05
+  && Math.abs(a.pageWorld.height - b.pageWorld.height) <= 1e-5
+  && (a.camera.shot?.id ?? null) === (b.camera.shot?.id ?? null)
+  && Math.abs((a.camera.shot?.t ?? 0) - (b.camera.shot?.t ?? 0)) <= 1e-4
+  && sameQuad(a.left, b.left) && sameQuad(a.right, b.right) && sameQuad(a.cover, b.cover);
+
 export default function BookApp() {
+  const [qualityTier] = useState(() => currentProfile().quality);
   const [initialProgress] = useState(loadInitialBookProgress);
   const [book, dispatch] = useReducer(bookReducer, undefined, () => createBookState({ mode: initialProgress.preferences.mode,
     reducedMotion: initialProgress.preferences.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches }));
@@ -71,7 +85,10 @@ export default function BookApp() {
     else if (snapshot.state === 'error' || snapshot.state === 'unavailable') dispatch({ type: 'TRANSPORT_UNAVAILABLE', token });
     else if (snapshot.state !== 'locked' || snapshot.lastStopReason) dispatch({ type: 'TRANSPORT_STOPPED', token });
   }, []);
-  const { audioRef, playback, playingLane, play, pause, resume, stop, setPreferences: setAudioPreferences } = useBookAudio({ book, lesson, onFrame: onAudioFrame });
+  const onListenComplete = useCallback(({ sceneId, laneId }: { sceneId: SceneId; laneId: string }) => {
+    setLesson(previous => previous.currentSceneId === sceneId ? reduceLesson(previous, { type: 'observeLane', laneId, mode: 'listened' }) : previous);
+  }, []);
+  const { audioRef, playback, playingLane, play, pause, resume, stop, setPreferences: setAudioPreferences } = useBookAudio({ book, lesson, onFrame: onAudioFrame, onListenComplete });
   // v3 R7: procedural effects on the shared context — silent until the cover is opened.
   const sfx = useBookSfx({ book, audioRef, musicPlaying: playback?.state === 'playing' || playback?.state === 'starting' });
   const sfxRef = useRef(sfx);
@@ -88,6 +105,7 @@ export default function BookApp() {
   const restoredOpening = useRef(false);
   const visual = useRef<StageUpdate>({ coverProgress: 0, introProgress: book.reducedMotion ? 1 : 0, currentSpreadIndex: bookIndex('spread-1'), spreadCount: BOOK_SPREADS.length, turn: null, sceneProgress: 0 });
   const [layout, setLayout] = useState<StageLayout | null>(null);
+  const lastLayoutRef = useRef<StageLayout | null>(null);
   const [stageReady, setStageReady] = useState(false);
   const [error, setError] = useState('');
   const reportError = useCallback((source: 'render' | 'print' | 'scene', reason: unknown, message: string) => {
@@ -119,7 +137,7 @@ export default function BookApp() {
   const send = useCallback((event: BookEvent) => dispatch(event), []);
   const draw = useCallback((patch: Partial<StageUpdate>) => {
     visual.current = { ...visual.current, ...patch };
-    if (rootRef.current) rootRef.current.dataset.visual = JSON.stringify(visual.current);
+    if (import.meta.env.DEV && rootRef.current) rootRef.current.dataset.visual = JSON.stringify(visual.current);
     stageRef.current?.update(visual.current);
   }, []);
   const applyProgress = useCallback((nextLesson: LessonState, preferences: BookPreferences) => {
@@ -129,6 +147,7 @@ export default function BookApp() {
     restoringCancel.current = false;
     restoredOpening.current = false;
     setError('');
+    setRecordsOpen(false);
     draw({ coverProgress: 0, introProgress: 1, currentSpreadIndex: 0, turn: null, sceneProgress: 0 });
     send({ type: 'RESTORE_CLOSED', mode: preferences.mode,
       reducedMotion: preferences.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches });
@@ -173,7 +192,7 @@ export default function BookApp() {
     selected: currentScene?.selectedEventId ? { laneId: currentScene.activeLaneId, eventId: currentScene.selectedEventId } : null,
     activeEventId, activeLaneId: activeEventId ? playingLane : null,
   }), [interactive, focusId, pressedId, hoverId, currentScene?.selectedEventId, currentScene?.activeLaneId, activeEventId, playingLane]);
-  const prints = usePageCompositor({ enabled: stageReady && book.mode === '3d', tier: currentProfile().quality, lesson, hints: progress.hints, ui: pageUi,
+  const prints = usePageCompositor({ enabled: stageReady && book.mode === '3d', tier: qualityTier, lesson, hints: progress.hints, ui: pageUi,
     pageIds: printPageIds, currentPageIds, playback: pagePlayback, idlePlayback, interaction, onError: printError, holdUpgrades: holdPrintUpgrades });
   printsRef.current = prints.surfaces;
   // A button navigation keeps its stopped page visible (and inert) while a fresh
@@ -292,10 +311,11 @@ export default function BookApp() {
   };
 
   useEffect(() => {
+    if (!book.isOpen) return;
     const sceneId = bookSpread(book.currentSpreadId).sceneId;
     if (!sceneId) return;
     setLesson(previous => previous.currentSceneId === sceneId ? previous : reduceLesson(previous, { type: 'navigate', sceneId }));
-  }, [book.currentSpreadId]);
+  }, [book.isOpen, book.currentSpreadId]);
   useEffect(() => {
     musicSceneRef.current?.updateLesson(lesson);
     stageRef.current?.invalidate();
@@ -304,7 +324,7 @@ export default function BookApp() {
     const retainPosition = playback && ['playing', 'paused', 'starting'].includes(playback.state);
     musicSceneRef.current?.setPlayback(retainPosition && playingLane ? { laneId: playingLane, activeId: playback.activeEventId, position: playback.relativePosition, reducedMotion: book.reducedMotion } : null);
     stageRef.current?.invalidate();
-    if (rootRef.current) rootRef.current.dataset.audio = JSON.stringify({ ...playback, laneId: playingLane, revision: lesson.revision });
+    if (import.meta.env.DEV && rootRef.current) rootRef.current.dataset.audio = JSON.stringify({ ...playback, laneId: playingLane, revision: lesson.revision });
   }, [playback, playingLane, book.reducedMotion, lesson.revision]);
   // v3 R3: the figure's window is the printed page's reserved figure rect (no DOM measurement).
   const pageWorldHeight = layout?.pageWorld.height ?? 0;
@@ -370,11 +390,14 @@ export default function BookApp() {
     setStageReady(false);
     void import('./stage.ts').then(({ createBookStage }) => {
       if (!alive) return;
-      owned = createBookStage(host, { quality: currentProfile().quality,
+      owned = createBookStage(host, { quality: qualityTier,
         onLayout(next) {
           if (!alive) return;
-          setLayout(next);
-          if (rootRef.current) rootRef.current.dataset.layout = JSON.stringify(next);
+          if (!sameStageLayout(lastLayoutRef.current, next)) {
+            lastLayoutRef.current = next;
+            setLayout(next);
+          }
+          if (import.meta.env.DEV && rootRef.current) rootRef.current.dataset.layout = JSON.stringify(next);
         },
         onFailure(reason) {
           if (!alive) return;
@@ -409,9 +432,10 @@ export default function BookApp() {
     });
     return () => {
       alive = false; owned?.dispose();
+      lastLayoutRef.current = null;
       if (stageRef.current === owned) stageRef.current = null;
     };
-  }, [book.mode, send, reportError]);
+  }, [book.mode, qualityTier, send, reportError]);
 
   // v3 R3: the static pages always show their prints (no HTML overlay). A page and the leaf face that
   // carries it share one texture object, so a turn never swaps or re-prints a surface.
@@ -511,7 +535,7 @@ export default function BookApp() {
     void import('./lessonScene.ts').then(({ createLessonScene }) => host.replace({ sceneId, load(signal) {
       if (signal.aborted || !tokenMatches(bookRef.current, token)) throw new DOMException('Scene preparation cancelled', 'AbortError');
       prepared = createLessonScene(sceneId, lessonRef.current, { spread: { index: bookIndex(current.currentSpreadId), count: BOOK_SPREADS.length },
-        hatch: currentProfile().quality !== 'low', reducedMotion: () => bookRef.current.reducedMotion, invalidate: () => stageRef.current?.invalidate() });
+        hatch: qualityTier !== 'low', reducedMotion: () => bookRef.current.reducedMotion, invalidate: () => stageRef.current?.invalidate() });
       return prepared;
     } }, token)).then(result => {
       if (!alive || result !== 'ready' || !tokenMatches(bookRef.current, token)) return;
@@ -524,7 +548,7 @@ export default function BookApp() {
       send({ type: 'USE_2D' });
     });
     return () => { alive = false; };
-  }, [book.isOpen, book.hidden, book.currentSpreadId, book.sceneInstanceId, book.bookEpoch, book.mode, hostReady, draw, send, reportError]);
+  }, [book.isOpen, book.hidden, book.currentSpreadId, book.sceneInstanceId, book.bookEpoch, book.mode, qualityTier, hostReady, draw, send, reportError]);
 
   useEffect(() => {
     if (book.scene === 'exiting' || book.hidden || book.mode === '2d') sceneHostRef.current?.exit(book.hidden ? 'document-hidden' : book.mode === '2d' ? 'reading-fallback' : 'page-exit');
@@ -722,7 +746,7 @@ export default function BookApp() {
     owner.drag = { ...owner.drag, progress };
     draw(bookRef.current.reducedMotion ? { turn: null, sceneProgress: 1 }
       : { turn: { direction: owner.direction === 'next' ? 'forward' : 'backward', progress, corner: owner.corner }, sceneProgress: Math.max(0, 1 - progress / 0.16) });
-    send({ type: 'TURN_DRAG_MOVE', token: bookToken(bookRef.current), gestureId: owner.gestureId, activated: owner.drag.activated, progress,
+    send({ type: 'TURN_DRAG_MOVE', gestureId: owner.gestureId, activated: owner.drag.activated, progress,
       sample: { x: event.clientX, y: event.clientY, time: event.timeStamp, velocity: owner.drag.directionalVelocity } });
   };
   const pointerUp = (event: ReactPointerEvent<HTMLElement>) => {
@@ -730,7 +754,7 @@ export default function BookApp() {
     if (!owner || event.pointerId !== owner.id) return;
     pointerMove(event);
     pointerOwner.current = null;
-    send({ type: 'TURN_RELEASE', token: bookToken(bookRef.current), gestureId: owner.gestureId,
+    send({ type: 'TURN_RELEASE', gestureId: owner.gestureId,
       sample: { x: event.clientX, y: event.clientY, time: event.timeStamp, velocity: owner.drag.directionalVelocity }, decision: turnReleaseDecision(owner.drag, event.timeStamp) });
     if (owner.element.hasPointerCapture(owner.id)) owner.element.releasePointerCapture(owner.id);
   };
@@ -739,8 +763,9 @@ export default function BookApp() {
   const runHotspot = (hotspot: PageHotspot) => {
     const action = hotspot.command;
     if (!hotspot.enabled || !action || !bookCanInteract(bookRef.current)) return;
-    // v3 R7: a printed control is a pen tap; the answer flap is paper (both gated by the effects hook).
-    sfx.play(action.type === 'flap' ? 'flap' : 'pen');
+    // v3 R7: a printed control is a pen tap; the answer flap is paper. Play/resume omit the pen
+    // click so it never overlaps the 35 ms lead-in before the first musical note attack.
+    if (action.type !== 'play' && action.type !== 'resume') sfx.play(action.type === 'flap' ? 'flap' : 'pen');
     switch (action.type) {
       case 'lesson': action.commands.forEach(item => command(item)); break;
       case 'play': play(action.laneId); break;

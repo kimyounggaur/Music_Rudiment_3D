@@ -30,6 +30,8 @@ export type FigureOptions = Readonly<{
   capacity?: number;
   /** Dash pattern scale (dash and gap are INK sizes in figure units; a world-unit figure scales them down). */
   dash?: number;
+  /** Request a frame when fonts finish loading and labels repaint. */
+  invalidate?: () => void;
 }>;
 export type BoxSpec = Readonly<{ x0: number; x1: number; z0: number; z1: number; height: number; y0?: number }>;
 export type BoxOptions = Readonly<{
@@ -295,7 +297,11 @@ export function createInkFigure(figureId: string, options: FigureOptions = {}): 
     labelMesh?.geometry.dispose();
     labelTexture?.dispose();
     labelMesh = null; labelTexture = null;
-    if (!labels.length || typeof document === 'undefined') return;
+    if (!labels.length || typeof document === 'undefined') {
+      labelMaterial.map = null;
+      labelMaterial.needsUpdate = true;
+      return;
+    }
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
     if (!context) return;
@@ -328,7 +334,7 @@ export function createInkFigure(figureId: string, options: FigureOptions = {}): 
     };
     paint();
     // Book Sans is normally loaded with the prints; repaint once if a cold start raced it.
-    void document.fonts?.ready.then(() => { if (!disposed && labelTexture === texture) paint(); });
+    void document.fonts?.ready.then(() => { if (!disposed && labelTexture === texture) { paint(); options.invalidate?.(); } });
     labelTexture = texture;
     labelMaterial.map = texture;
     labelMaterial.needsUpdate = true;

@@ -101,7 +101,10 @@ function scan(value: unknown, path = '$', depth = 0, state = { nodes: 0, seen: n
   state.seen.add(value as object);
   if (Array.isArray(value)) {
     if (value.length > 256) fail('LIMIT', path, '배열이 너무 큽니다.');
-    value.forEach((v, i) => scan(v, `${path}[${i}]`, depth + 1, state));
+    for (let i = 0; i < value.length; i += 1) {
+      if (!Object.hasOwn(value, i)) fail('JSON_VALUE', `${path}[${i}]`, '희소 배열은 저장할 수 없습니다.');
+      scan(value[i], `${path}[${i}]`, depth + 1, state);
+    }
   } else {
     const o = object(value, path);
     if (Object.keys(o).length > 256) fail('LIMIT', path, '객체 필드가 너무 많습니다.');
@@ -176,7 +179,12 @@ export function validateProgress(input: unknown): Result<ProgressEnvelope> {
       keys(s, ['answers', 'observedDurations', 'observedLanes', 'explanationSelfCheck'], ['answers'], `$.sceneProgress.${id}`);
       for (const [key, answer] of Object.entries(record(s.answers, `$.sceneProgress.${id}.answers`, 20))) string(answer, `$.sceneProgress.${id}.answers.${key}`, 2000);
       if (own(s, 'observedDurations')) {
-        if (!Array.isArray(s.observedDurations) || s.observedDurations.length > 5 || s.observedDurations.some(v => !['1/1', '1/2', '1/4', '1/8', '1/16'].includes(v))) fail('OBSERVATIONS', `$.sceneProgress.${id}.observedDurations`, '음가 관찰 기록이 올바르지 않습니다.');
+        if (!Array.isArray(s.observedDurations) || s.observedDurations.length > 5) fail('OBSERVATIONS', `$.sceneProgress.${id}.observedDurations`, '음가 관찰 기록이 올바르지 않습니다.');
+        for (let i = 0; i < s.observedDurations.length; i += 1) {
+          if (!Object.hasOwn(s.observedDurations, i) || !['1/1', '1/2', '1/4', '1/8', '1/16'].includes(s.observedDurations[i])) {
+            fail('OBSERVATIONS', `$.sceneProgress.${id}.observedDurations`, '음가 관찰 기록이 올바르지 않습니다.');
+          }
+        }
       }
       if (own(s, 'observedLanes')) for (const [lane, mode] of Object.entries(record(s.observedLanes, `$.sceneProgress.${id}.observedLanes`, 4))) if (mode !== 'text' && mode !== 'listened') fail('OBSERVATION_MODE', `$.sceneProgress.${id}.observedLanes.${lane}`, '텍스트 대체와 실제 청취 기록을 구별해야 합니다.');
       if (own(s, 'explanationSelfCheck')) boolean(s.explanationSelfCheck, `$.sceneProgress.${id}.explanationSelfCheck`);
@@ -187,7 +195,10 @@ export function validateProgress(input: unknown): Result<ProgressEnvelope> {
       if (!patternKeys.has(key)) fail('PATTERN_KEY', `$.studentPatterns.${key}`, '지원하지 않는 장면 레인입니다.');
       if (!Array.isArray(events) || events.length > 16) fail('EVENT_COUNT', `$.studentPatterns.${key}`, '한 마디에는 최대 16개 기본 음가 이벤트를 저장합니다.');
       let tick = 0;
-      events.forEach((e, i) => { tick = event(e, `$.studentPatterns.${key}[${i}]`, ids, tick); });
+      for (let i = 0; i < events.length; i += 1) {
+        if (!Object.hasOwn(events, i)) fail('EVENT_OBJECT', `$.studentPatterns.${key}[${i}]`, '객체 형태가 올바르지 않습니다.');
+        tick = event(events[i], `$.studentPatterns.${key}[${i}]`, ids, tick);
+      }
     }
     const prefs = object(p.preferences, '$.preferences');
     const prefFields = ['mode', 'reducedMotion', 'muted', 'volume', 'currentSceneId'];

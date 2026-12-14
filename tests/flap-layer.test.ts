@@ -130,5 +130,13 @@ test('R5 flap: only drawn sheets are press targets, and each maps back to its fl
   layer.setVisible(true);
   layer.set([flap(true, { foldHint: '덮기' })], pages);
   assert.equal(layer.angles()['left:answer'], FLAP.openDeg);
+  // Open flaps re-conform when page curvature changes, and instant=true snaps mid-flight.
+  const curvedPages = { left: { ...pages.left, surface: (u: number) => 0.3 * u }, right: pages.right };
+  layer.update(performance.now(), curvedPages);
+  const [frontAfterCurve] = meshes(curvedPages);
+  assert.ok(Math.abs(corners(frontAfterCurve!).hingeRight.y - (0.3 * 0.9 + FLAP.lift)) < 1e-6);
+  layer.set([flap(false)], curvedPages);
+  layer.set([flap(false)], curvedPages, true);
+  assert.equal(layer.angles()['left:answer'], 0);
   layer.dispose();
 });

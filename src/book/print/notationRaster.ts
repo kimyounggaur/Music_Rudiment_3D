@@ -100,7 +100,7 @@ export function createNotationEngraver(module: VexModule, ink = '#252721'): Nota
       },
     };
     cache.set(key, engraved);
-    while (cache.size > 48) cache.delete(cache.keys().next().value!);
+    while (cache.size > 96) cache.delete(cache.keys().next().value!);
     return engraved;
   }
 
@@ -109,8 +109,14 @@ export function createNotationEngraver(module: VexModule, ink = '#252721'): Nota
       const engraved = engrave(events, width, scale);
       return { height: engraved.height, key: engraved.key, boxes: engraved.boxes };
     },
-    draw(context: Canvas2D, key: string, rect: Rect, k: number) {
-      const engraved = cache.get(key);
+    draw(context: Canvas2D, key: string, rect: Rect, k: number, events?: readonly MusicEvent[], layoutScale?: number) {
+      let engraved = cache.get(key);
+      if (engraved) {
+        cache.delete(key);
+        cache.set(key, engraved);
+      } else if (events && layoutScale !== undefined) {
+        engraved = engrave(events, rect.w, layoutScale);
+      }
       if (!engraved) return;
       context.save();
       // Logical → canvas pixels (k), then VexFlow px → logical (effective scale), as the 2D viewBox 0..112.

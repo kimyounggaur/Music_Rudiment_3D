@@ -35,7 +35,7 @@ export const durationNames: Record<string, string> = {
 
 /** The spoken name of an event: '4분음표, 온음표의 1/4'. */
 export function eventLabel(event: DurationEvent): string {
-  const name = durationNames[event.notation.type] ?? event.notation.type;
+  const name = Object.hasOwn(durationNames, event.notation.type) ? durationNames[event.notation.type] : event.notation.type;
   const fraction = `${event.duration.n}/${event.duration.d}`;
   return `${name}${event.kind === 'rest' ? '쉼표' : '음표'}, 온음표의 ${fraction}`;
 }

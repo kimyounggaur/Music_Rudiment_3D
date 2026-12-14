@@ -33,7 +33,7 @@ export const Toolbar = forwardRef<HTMLElement, ToolbarProps>(function Toolbar(pr
     <div className="book-toolbar-group">
       <button type="button" className="book-toolbar-button" data-testid="book-prev" aria-label={props.first ? '표지로' : '이전 펼침면'} onClick={props.onPrev}>←</button>
       <button type="button" className="book-toolbar-button" data-testid="book-contents" disabled={!props.contentsEnabled}
-        title={props.contentsEnabled ? undefined : '목차 펼침면은 준비 중이에요'} onClick={props.onContents}>목차</button>
+        title={props.contentsEnabled ? undefined : '이미 목차 펼침면에 있어요'} onClick={props.onContents}>목차</button>
       <button type="button" className="book-toolbar-button" data-testid="book-next" aria-label="다음 펼침면" disabled={props.last} onClick={props.onNext}>→</button>
       <span className="book-toolbar-folio" aria-live="polite">{props.folio}</span>
     </div>

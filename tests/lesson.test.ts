@@ -299,3 +299,35 @@ test('explicit import result rejects semantic changes before a storage commit bo
   assert.equal(valid.ok, true);
   if (valid.ok) assert.deepEqual(sceneEvents(valid.state), sceneEvents(current));
 });
+
+test('validateEvents caps errors at 64 without throwing, rejects sparse arrays, and reducer guards prototype lanes and nextId cap', async () => {
+  const { validateEvents } = await import('../src/content/validation.ts');
+  const malformed = Array.from({ length: 17 }, (_, index) => index < 16
+    ? { id: 'bad id!', kind: 'bad', onset: { n: -1, d: 0 }, duration: { n: 0, d: 0 }, notation: { type: 'bad' }, extra: 1 }
+    : { id: 'ok-id', kind: 'note', onset: { n: 0, d: 1 }, duration: { n: 1, d: 3 }, notation: { type: 'quarter' }, pitch: { step: 'C', alter: 0, octave: 4 } });
+  const capped = validateEvents(malformed);
+  assert.equal(capped.valid, false);
+  assert.equal(capped.errors.length, 64);
+
+  const sparse = new Array(2);
+  assert.equal(validateEvents(sparse, { mode: 'playable' }).valid, false);
+
+  const base = createLessonState();
+  const protoLane = reduceLesson(base, { type: 'selectLane', laneId: 'toString' });
+  assert.match(protoLane.feedback, /알 수 없는 레인/);
+  const protoObserve = reduceLesson(base, { type: 'observeLane', laneId: 'toString', mode: 'text' });
+  assert.match(protoObserve.feedback, /관찰 기록/);
+
+  const restoredMax = tryRestoreLessonState({
+    ...serializeLearning(base),
+    studentPatterns: {
+      ...serializeLearning(base).studentPatterns,
+      'scene-6/main': [{ ...validQuarter[0]!, id: 'edit-scene-6-main-1000000' }],
+    },
+  });
+  assert.equal(restoredMax.ok, true);
+  if (restoredMax.ok) {
+    const over = reduceLesson({ ...restoredMax.state, currentSceneId: 'scene-6' }, { type: 'add', kind: 'note', duration: frac(1, 4) });
+    assert.match(over.feedback, /상한/);
+  }
+});

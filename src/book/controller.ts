@@ -62,8 +62,8 @@ export type BookEvent =
   | Readonly<{ type: 'GO_TO'; spreadId: SpreadId; source?: NavigationSource }>
   | (WithToken & Readonly<{ type: 'TURN_PROGRESS'; progress: number }>)
   | Readonly<{ type: 'TURN_DRAG_START'; direction: NavigationDirection; gestureId: number; pointerId: number; corner: 'top' | 'bottom'; sample: PointerSample; surfacesReady: boolean }>
-  | (WithToken & Readonly<{ type: 'TURN_DRAG_MOVE'; gestureId: number; sample: PointerSample; progress: number; activated: boolean }>)
-  | (WithToken & Readonly<{ type: 'TURN_RELEASE'; gestureId: number; sample: PointerSample; decision: 'commit' | 'cancel' }>)
+  | Readonly<{ type: 'TURN_DRAG_MOVE'; token?: BookToken; gestureId: number; sample: PointerSample; progress: number; activated: boolean }>
+  | Readonly<{ type: 'TURN_RELEASE'; token?: BookToken; gestureId: number; sample: PointerSample; decision: 'commit' | 'cancel' }>
   | Readonly<{ type: 'TURN_CANCEL'; gestureId?: number }>
   | Readonly<{ type: 'CLOSE_BOOK' | 'HIDE_DOCUMENT' | 'SHOW_DOCUMENT' | 'WEBGL_LOST' | 'USE_2D' | 'RETRY_3D' }>
   | (WithToken & Readonly<{ type: 'LOAD_FAIL'; reason: string }>)
@@ -200,7 +200,7 @@ function stableRecovery(state: BookState, mode: '3d' | '2d', hidden: boolean): B
 
 /** Pure coordination only. Callers own RAF/timers, snapshots, AbortControllers and actual audio stop/disposal. */
 export function bookReducer(state: BookState, event: BookEvent): BookState {
-  if ('token' in event && !tokenMatches(state, event.token)) return state;
+  if ('token' in event && event.token !== undefined && !tokenMatches(state, event.token)) return state;
   switch (event.type) {
     case 'BOOT_READY': {
       if (state.phase !== 'bootLoading') return state;

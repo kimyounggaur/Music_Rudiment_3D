@@ -4,8 +4,7 @@ import type { LessonState } from '../lesson/controller.ts';
 import { browserStorage } from '../persistence/progress.ts';
 import type { StorageLike } from '../persistence/progress.ts';
 import type { BookProgressEnvelope, StoredSpreadId } from '../persistence/bookProgress.ts';
-import {
-  commitBookImportV3, DEFAULT_BOOK_SETTINGS, deleteBookProgressV3, exportBookProgressV3, fromV2, loadBookProgressV3, parseBookImportV3,
+import { BOOK_V3_STORAGE_KEY, commitBookImportV3, DEFAULT_BOOK_SETTINGS, deleteBookProgressV3, exportBookProgressV3, fromV2, loadBookProgressV3, parseBookImportV3,
   readBookBackupsV3, saveBookProgressV3, toV2,
 } from '../persistence/bookProgressV3.ts';
 import type { BookImportPreviewV3, BookPreferencesV3 } from '../persistence/bookProgressV3.ts';
@@ -76,10 +75,13 @@ export function useBookProgress({ initial, book, lesson, onApply }: BookProgress
   const settings = useRef({ sfx: initial.preferences.sfx, autoShot: initial.preferences.autoShot });
   settings.current = { sfx: preferences.sfx, autoShot: preferences.autoShot };
   // The session keeps the v2 view for the learning code; its writer stores the v3 record (CAS on the v3 key).
-  const session = useRef(new BookProgressSession(initial.progress, initial.raw, (input, storage, expectedRaw) => {
-    const saved = saveBookProgressV3(fromV2(input, settings.current), storage, expectedRaw);
-    return saved.ok ? { ok: true, value: { progress: toV2(saved.value.progress), raw: saved.value.raw } } : saved;
-  }));
+  const session = useRef<BookProgressSession | null>(null);
+  if (!session.current) {
+    session.current = new BookProgressSession(initial.progress, initial.raw, (input, storage, expectedRaw) => {
+      const saved = saveBookProgressV3(fromV2(input, settings.current), storage, expectedRaw);
+      return saved.ok ? { ok: true, value: { progress: toV2(saved.value.progress), raw: saved.value.raw } } : saved;
+    });
+  }
   const [backups, setBackups] = useState<readonly { key: string; raw: string }[]>(() => {
     const result = initial.storage && readBookBackupsV3(initial.storage);
     return result && result.ok ? result.value : [];
@@ -91,14 +93,14 @@ export function useBookProgress({ initial, book, lesson, onApply }: BookProgress
 
   const capture = useCallback(() => {
     const current = latest.current;
-    const previousSpread = session.current.previous?.lastStableSpreadId;
+    const previousSpread = session.current!.previous?.lastStableSpreadId;
     // Browsing an older two-spread runtime must not clamp a future saved target,
     // including in a user-requested export of the live supported-page edits.
     // v3 R8: the contents and closing spreads are not lesson places; the record keeps the last lesson spread.
     const here = current.book.currentSpreadId;
     const lastStableSpreadId = previousSpread && !supportsStoredSpread(previousSpread) ? previousSpread
-      : isLessonSpread(here) ? here : here === 'closing' ? 'spread-6' : previousSpread ?? 'spread-1';
-    return session.current.capture({ lesson: current.lesson, lastStableSpreadId,
+      : current.book.isOpen && isLessonSpread(here) ? here : previousSpread ?? 'spread-1';
+    return session.current!.capture({ lesson: current.lesson, lastStableSpreadId,
       preferences: learningPreferences(current.preferences), hints: current.hints });
   }, []);
 
@@ -114,7 +116,7 @@ export function useBookProgress({ initial, book, lesson, onApply }: BookProgress
     if (lastSavedIdentity.current === identity) return;
     const candidate = capture();
     if (!candidate.ok) { setCanSave(false); setNotice(candidate.error.message); return; }
-    const result = session.current.save(candidate.value, initial.storage);
+    const result = session.current!.save(candidate.value, initial.storage);
     if (!result.ok) {
       setCanSave(false);
       setNotice(`${result.error.message} 현재 학습은 계속할 수 있고 JSON으로 내보낼 수 있어요.${result.error.code === 'STORAGE_CONFLICT' ? ' 아래 원문은 이 창이 마지막으로 읽은 기록입니다. 현재 학습을 내보낸 뒤 새로고침하면 다른 창의 기록을 확인할 수 있어요.' : ''}`);
@@ -157,11 +159,11 @@ export function useBookProgress({ initial, book, lesson, onApply }: BookProgress
     if (!initial.storage) { setNotice('저장소를 사용할 수 없어 가져오기를 적용하지 않았어요. 기존 학습은 유지됩니다.'); return; }
     const restored = restoreBookLearning(toV2(preview.progress));
     if (!restored.ok) { setNotice(restored.error.message); return; }
-    const result = commitBookImportV3(preview, initial.storage, session.current.raw);
+    const result = commitBookImportV3(preview, initial.storage, session.current!.raw);
     const backupResult = readBookBackupsV3(initial.storage);
     if (backupResult.ok) setBackups(backupResult.value);
     if (!result.ok) { setNotice(result.error.message); return; }
-    session.current.adopt(toV2(result.value.progress), result.value.raw);
+    session.current!.adopt(toV2(result.value.progress), result.value.raw);
     preservedRaw.current = result.value.raw;
     lastSavedIdentity.current = '';
     setPreferences(result.value.progress.preferences);
@@ -177,8 +179,21 @@ export function useBookProgress({ initial, book, lesson, onApply }: BookProgress
   const deleteAll = useCallback(() => {
     if (!initial.storage) { setNotice('저장소에 접근할 수 없어 삭제하지 못했어요. 현재 학습은 유지됩니다.'); return; }
     const result = deleteBookProgressV3(initial.storage);
-    if (!result.ok) { setCanSave(false); setNotice(result.error.message); return; }
-    session.current.adopt(null, null);
+    if (!result.ok) {
+      const backupResult = readBookBackupsV3(initial.storage);
+      if (backupResult.ok) setBackups(backupResult.value);
+      try {
+        if (initial.storage.getItem(BOOK_V3_STORAGE_KEY) === null) {
+          session.current!.adopt(null, null);
+          preservedRaw.current = null;
+          setSavedSpread(null);
+        }
+      } catch { /* keep previous baseline if storage cannot be read */ }
+      setCanSave(false);
+      setNotice(result.error.message);
+      return;
+    }
+    session.current!.adopt(null, null);
     preservedRaw.current = null;
     setBackups([]);
     lastSavedIdentity.current = '';

@@ -6,7 +6,7 @@ export default defineConfig({
   preview: { host: '127.0.0.1', port: 4174, strictPort: true },
   cacheDir: '.vite-cache',
   build: {
-    target: 'es2022', sourcemap: true,
+    target: 'es2022', sourcemap: false,
     // three.js core is one ES module (≈ 695 kB minified) and cannot be split further; every app chunk
     // stays under 250 kB. The limit covers that one library chunk and still flags any other growth.
     chunkSizeWarningLimit: 720,
@@ -14,8 +14,9 @@ export default defineConfig({
       output: {
         // v3 R9: libraries in their own long-cached chunks; the app chunk stays small.
         manualChunks(id) {
-          if (id.includes('/node_modules/three/')) return 'three';
-          if (id.includes('/node_modules/react') || id.includes('/node_modules/scheduler/')) return 'react';
+          const normalized = id.replaceAll('\\', '/');
+          if (normalized.includes('/node_modules/three/')) return 'three';
+          if (/\/node_modules\/(?:react|react-dom|scheduler)\//.test(normalized)) return 'react';
           return undefined;
         },
       },

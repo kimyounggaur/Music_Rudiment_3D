@@ -107,6 +107,7 @@ const result = (status: BookProgressLoadV3['status'], progress: BookProgressEnve
  */
 export function loadBookProgressV3(storage: StorageLike): BookProgressLoadV3 {
   let raw: string | null = null;
+  let sourceRaw: string | null = null;
   try {
     raw = storage.getItem(BOOK_V3_STORAGE_KEY);
     if (raw !== null) {
@@ -114,8 +115,9 @@ export function loadBookProgressV3(storage: StorageLike): BookProgressLoadV3 {
       return checked.ok ? result('loaded', checked.value, raw, null) : result('blocked', null, raw, null, checked.error);
     }
     const v2 = loadBookProgress(storage);
+    sourceRaw = v2.raw ?? v2.legacyRaw;
     if (v2.status === 'empty') return result('empty', null, null, null);
-    if (v2.status === 'blocked' || !v2.progress || v2.raw === null) return result('blocked', null, null, v2.raw ?? v2.legacyRaw, v2.error);
+    if (v2.status === 'blocked' || !v2.progress || v2.raw === null) return result('blocked', null, null, sourceRaw, v2.error);
     const migrated = validateBookProgressV3(fromV2(v2.progress));
     if (!migrated.ok) return result('blocked', null, null, v2.raw, migrated.error);
     const backup = preserveV2Raw(storage, v2.raw);
@@ -127,7 +129,7 @@ export function loadBookProgressV3(storage: StorageLike): BookProgressLoadV3 {
     storage.setItem(BOOK_V3_STORAGE_KEY, nextRaw);
     return result('migrated', migrated.value, nextRaw, v2.raw);
   } catch {
-    return result('blocked', null, raw, null, { code: 'STORAGE_ACCESS', path: '$', message: '저장소 읽기 또는 이관 쓰기를 완료하지 못했습니다. 기존 원문과 현재 학습은 유지합니다.' });
+    return result('blocked', null, raw, sourceRaw, { code: 'STORAGE_ACCESS', path: '$', message: '저장소 읽기 또는 이관 쓰기를 완료하지 못했습니다. 기존 원문과 현재 학습은 유지합니다.' });
   }
 }
 
@@ -181,6 +183,7 @@ export function commitBookImportV3(preview: BookImportPreviewV3, storage: Storag
   if (!preview || typeof preview !== 'object' || typeof preview.sourceRaw !== 'string') return no('IMPORT_PREVIEW', '검증된 가져오기 미리보기가 필요합니다.');
   const checked = parseBookImportV3(preview.sourceRaw);
   if (!checked.ok) return checked;
+  let wroteV1Backup = false;
   try {
     if (preview.sourceSchemaVersion !== checked.value.sourceSchemaVersion
       || JSON.stringify(preview.progress) !== JSON.stringify(checked.value.progress)) return no('IMPORT_PREVIEW', '미리보기 이후 내용이 바뀌었습니다. 파일을 다시 확인해 주세요.');
@@ -191,14 +194,23 @@ export function commitBookImportV3(preview: BookImportPreviewV3, storage: Storag
     if (checked.value.sourceSchemaVersion === 1) {
       const legacy = storage.getItem(BOOK_V1_BACKUP_KEY);
       if (legacy !== null && legacy !== checked.value.sourceRaw) return no('BACKUP_CONFLICT', '다른 이전 기록의 원문 백업이 있어 자동으로 덮어쓰지 않았습니다. 먼저 원문을 내보내 주세요.');
-      if (legacy === null) storage.setItem(BOOK_V1_BACKUP_KEY, checked.value.sourceRaw);
+      if (legacy === null) {
+        storage.setItem(BOOK_V1_BACKUP_KEY, checked.value.sourceRaw);
+        wroteV1Backup = true;
+      }
     }
     if (current !== null && currentBackup === null) storage.setItem(BOOK_V3_BACKUP_KEY, current);
-    if (storage.getItem(BOOK_V3_STORAGE_KEY) !== current) return no('STORAGE_CONFLICT', '백업 중 기기 기록이 바뀌어 가져오기를 멈췄습니다.');
+    if (storage.getItem(BOOK_V3_STORAGE_KEY) !== current) {
+      if (wroteV1Backup) try { storage.removeItem(BOOK_V1_BACKUP_KEY); } catch { /* best-effort rollback */ }
+      return no('STORAGE_CONFLICT', '백업 중 기기 기록이 바뀌어 가져오기를 멈췄습니다.');
+    }
     const raw = JSON.stringify(checked.value.progress);
     storage.setItem(BOOK_V3_STORAGE_KEY, raw);
     return ok({ progress: checked.value.progress, raw });
-  } catch { return storageError('IMPORT_WRITE'); }
+  } catch {
+    if (wroteV1Backup) try { storage.removeItem(BOOK_V1_BACKUP_KEY); } catch { /* best-effort rollback */ }
+    return storageError('IMPORT_WRITE');
+  }
 }
 
 export function exportBookProgressV3(input: unknown): Result<string> {

@@ -126,3 +126,22 @@ test('fat ink lines are hidden from the AO normal pass and are never frustum cul
     assert.deepEqual(lines.material.resolution.toArray(), [1280, 720], 'an empty viewport keeps the last resolution');
   } finally { lines.dispose(); }
 });
+
+test('InkLines bounding box ignores unused capacity tail and stale vertices after shrinking', () => {
+  const lines = new InkLines(createInkUniforms(), { capacity: 16 });
+  try {
+    lines.set([
+      { start: [10, 0, 0], end: [12, 1, 2] },
+      { start: [14, 0, 0], end: [16, 1, 2] },
+    ]);
+    lines.set([{ start: [5, 1, -1], end: [6, 2, 1] }]);
+    lines.geometry.computeBoundingBox();
+    const box = lines.geometry.boundingBox!;
+    close(box.min.x, 5, 'shrunk min.x');
+    close(box.max.x, 6, 'shrunk max.x');
+    close(box.min.y, 1, 'shrunk min.y');
+    lines.set([]);
+    lines.geometry.computeBoundingBox();
+    assert.equal(lines.geometry.boundingBox!.isEmpty(), true, 'empty set produces empty bounding box');
+  } finally { lines.dispose(); }
+});

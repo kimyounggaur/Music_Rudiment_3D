@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { LessonState } from '../../lesson/controller.ts';
 import { ensureBookNotationReady } from '../BookNotation.tsx';
 import { BOOK_SPREADS } from '../manifest.ts';
@@ -80,10 +80,11 @@ export function usePageCompositor(input: PageCompositorInput): PageCompositorSta
     // v3 R7: one after the other, so the body fonts (needed by every page) arrive first.
     setLoading('fonts');
     void ensurePageFontsReady().then(() => {
-      if (alive) setLoading('notation');
+      if (!alive) return null;
+      setLoading('notation');
       return ensureBookNotationReady();
     }).then(notation => {
-      if (!alive) return;
+      if (!alive || !notation) return;
       setLoading(null);
       const engraver = createNotationEngraver(notation.module, PRINT_COLORS.ink);
       const measure = createTextMeasurer();
@@ -107,7 +108,10 @@ export function usePageCompositor(input: PageCompositorInput): PageCompositorSta
       }, compositorPolicy(tier, maxAnisotropy));
       setRuntime({ compositor: owned, tier });
     }).catch((reason: unknown) => {
-      if (alive) onError.current?.(reason instanceof Error ? reason : new Error(String(reason)));
+      if (alive) {
+        setLoading(null);
+        onError.current?.(reason instanceof Error ? reason : new Error(String(reason)));
+      }
     });
     return () => {
       alive = false;
@@ -129,7 +133,6 @@ export function usePageCompositor(input: PageCompositorInput): PageCompositorSta
         result.set(pageId, runtime.compositor.request(spec, { lesson, sceneId, playback: current ? playback : idlePlayback, hints, ui, interactive: true },
           current ? 'settled' : 'draft', current ? interaction : null));
       }
-      runtime.compositor.prune(new Set(pageIds));
     } catch (reason) {
       return { surfaces: EMPTY, error: reason instanceof Error ? reason : new Error(String(reason)), upgrades };
     }
@@ -142,10 +145,15 @@ export function usePageCompositor(input: PageCompositorInput): PageCompositorSta
     if (printed.error) onError.current?.(printed.error);
   }, [printed]);
 
+  useLayoutEffect(() => {
+    if (!enabled || !runtime) return;
+    runtime.compositor.prune(new Set(pageIds));
+  }, [enabled, runtime, pageIds]);
+
+  const pendingKey = runtime && !holdUpgrades ? runtime.compositor.pending().join(',') : '';
   useEffect(() => {
-    if (!runtime || holdUpgrades) return;
-    const pending = runtime.compositor.pending();
-    if (!pending.length) return;
+    if (!runtime || holdUpgrades || !pendingKey) return;
+    const pending = pendingKey.split(',') as PageId[];
     const idle = whenIdle(() => {
       let changed = false;
       try {
@@ -157,7 +165,7 @@ export function usePageCompositor(input: PageCompositorInput): PageCompositorSta
       if (changed) setUpgrades(value => value + 1);
     });
     return () => idle.cancel();
-  }, [runtime, surfaces, holdUpgrades]);
+  }, [runtime, pendingKey, holdUpgrades]);
 
   let generation = 0;
   for (const surface of surfaces.values()) generation += surface.printVersion * 2 + surface.stateVersion;

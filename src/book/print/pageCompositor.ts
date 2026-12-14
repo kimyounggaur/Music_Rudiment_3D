@@ -3,6 +3,7 @@ import type { PageId } from '../manifest.ts';
 import type { QualityTier } from '../profile.ts';
 import { isSceneComplete, sceneState } from '../../lesson/controller.ts';
 import { lessonContent } from '../../content/lesson.ts';
+import { CLOSE_LOOK_SHOTS } from '../../content/pages/lessonPages.ts';
 import { PAGE_LOGICAL } from './pageLayout.ts';
 import type { FontSpec, PageLayout } from './pageLayout.ts';
 import { interactionKey } from './hotspots.ts';
@@ -87,9 +88,11 @@ export function printKey(spec: PageSpec, context: PageContext): string {
   const hints = Object.entries(context.hints).filter(([key]) => key.startsWith(`${context.sceneId ?? 'book'}/`)).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
   // v3 R8: the contents and closing print which lessons are complete (all derived from the lesson state).
   const music = context.sceneId ? identity(sceneState(context.lesson, context.sceneId)) : lessonContent.scenes.map(scene => isSceneComplete(context.lesson, scene.sceneId));
+  const composeKind = spec.side === 'right' && context.sceneId === 'scene-6' ? context.ui.composeKind : null;
+  const shotId = spec.side === 'right' && context.sceneId && Object.hasOwn(CLOSE_LOOK_SHOTS, context.sceneId) ? context.ui.shotId ?? null : null;
   return JSON.stringify([spec.pageId, music,
     context.lesson.currentSceneId === context.sceneId ? context.lesson.feedback : '',
-    context.playback.state, context.playback.laneId, context.playback.error, hints, context.ui.composeKind, context.ui.shotId ?? null, context.interactive]);
+    context.playback.state, context.playback.laneId, context.playback.error, hints, composeKind, shotId, context.interactive]);
 }
 
 /** Canvas text metrics with a small cache; the layout calls it many times per page. */

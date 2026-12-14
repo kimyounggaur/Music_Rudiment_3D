@@ -15,7 +15,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 
 const args = new Map<string, string>();
 for (let index = 2; index < process.argv.length; index += 2) args.set(process.argv[index]!.replace(/^--/, ''), process.argv[index + 1] ?? '');
@@ -24,7 +24,7 @@ const base = args.get('base') ?? 'http://127.0.0.1:4173/';
 const VIEWPORTS = ['1280x720', '844x390', '390x844'] as const;
 const STATES = ['cover', 'opening50', 'spread1', 'turn50', 'spread2', 'shot', '2d'] as const;
 const RENDERERS = (args.get('renderers') ?? 'ink').split(',').filter((item): item is 'legacy' | 'ink' => item === 'legacy' || item === 'ink');
-const stage = outRoot.split('/').at(-1) ?? 'R9';
+const stage = basename(outRoot) || 'R9';
 
 for (const renderer of RENDERERS) {
   const states = STATES.filter(state => renderer === 'ink' || state !== 'shot');

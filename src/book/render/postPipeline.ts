@@ -44,7 +44,10 @@ export function createPostPipeline(renderer: WebGLRenderer, scene: Scene, camera
   const size = renderer.getSize(new Vector2());
   const target = new WebGLRenderTarget(Math.max(1, size.x), Math.max(1, size.y), { type: HalfFloatType });
   const composer = new EffectComposer(renderer, target);
-  composer.addPass(new RenderPass(scene, camera));
+  let currentPixelRatio = renderer.getPixelRatio();
+  composer.setPixelRatio(currentPixelRatio);
+  const renderPass = new RenderPass(scene, camera);
+  composer.addPass(renderPass);
   let gtao: GTAOPass | null = null;
   if (names.includes('gtao')) {
     const { blendIntensity, ...parameters } = POST_TOKENS.gtao;
@@ -59,18 +62,24 @@ export function createPostPipeline(renderer: WebGLRenderer, scene: Scene, camera
   vignette.uniforms.offset.value = POST_TOKENS.vignette.offset;
   vignette.uniforms.darkness.value = POST_TOKENS.vignette.darkness;
   composer.addPass(vignette);
-  composer.addPass(new OutputPass());
+  const outputPass = new OutputPass();
+  composer.addPass(outputPass);
   return {
     tier, passes: names,
     render() { composer.render(); },
     setSize(width, height, pixelRatio) {
-      composer.setPixelRatio(pixelRatio);
+      if (pixelRatio !== currentPixelRatio) {
+        currentPixelRatio = pixelRatio;
+        composer.setPixelRatio(pixelRatio);
+      }
       composer.setSize(width, height);
     },
     dispose() {
+      renderPass.dispose();
       gtao?.dispose();
       smaa.dispose();
       vignette.dispose();
+      outputPass.dispose();
       composer.dispose();
       target.dispose();
     },

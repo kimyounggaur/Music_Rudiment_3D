@@ -152,44 +152,49 @@ function tone(context: SfxContext, graph: Graph, destination: unknown, when: num
 export function playSynthSfx(name: SfxName, context: SfxContext, destination: unknown, when = context.currentTime): Readonly<{ nodes: number; end: number }> {
   const graph: Graph = { nodes: [], sources: [] };
   const at = Math.max(when, context.currentTime);
-  switch (name) {
-    case 'page-turn':
-      // 0.35 s pink noise through a band-pass sweeping up to 2.2 kHz; envelope 10 / 120 / 200 ms.
-      noise(context, graph, destination, at, { seconds: 0.35, colour: 'pink', seed: 11, peak: 0.45, attack: 0.01, hold: 0.12, decay: 0.2,
-        filter: { type: 'bandpass', from: 1300, to: 2200, q: 0.9 } });
-      break;
-    case 'page-settle':
-      // A short low tap: 60 ms.
-      tone(context, graph, destination, at, { frequency: 140, to: 90, peak: 0.28, attack: 0.002, hold: 0.008, decay: 0.05 });
-      noise(context, graph, destination, at, { seconds: 0.06, colour: 'pink', seed: 23, peak: 0.12, attack: 0.002, hold: 0.004, decay: 0.054,
-        filter: { type: 'lowpass', from: 900, q: Math.SQRT1_2 } });
-      break;
-    case 'cover-open':
-    case 'cover-close':
-      // 80 Hz sine with a noise burst, 0.25 s (closing lands a little lower and quicker).
-      tone(context, graph, destination, at, { frequency: name === 'cover-open' ? 80 : 70, peak: 0.3, attack: 0.012, hold: 0.04, decay: 0.198 });
-      noise(context, graph, destination, at, { seconds: 0.25, colour: 'pink', seed: name === 'cover-open' ? 31 : 37, peak: 0.15,
-        attack: name === 'cover-open' ? 0.02 : 0.006, hold: 0.03, decay: name === 'cover-open' ? 0.2 : 0.214, filter: { type: 'lowpass', from: 1600, q: Math.SQRT1_2 } });
-      break;
-    case 'pen':
-      // A 3 ms click and a 1.8 kHz ping decaying over 40 ms.
-      noise(context, graph, destination, at, { seconds: 0.004, colour: 'white', seed: 41, peak: 0.22, attack: 0.0005, hold: 0.0015, decay: 0.001 });
-      tone(context, graph, destination, at, { frequency: 1800, peak: 0.14, attack: 0.001, hold: 0.002, decay: 0.04 });
-      break;
-    case 'flap':
-      // Paper lifting: 0.15 s of band-passed pink noise.
-      noise(context, graph, destination, at, { seconds: 0.15, colour: 'pink', seed: 53, peak: 0.4, attack: 0.015, hold: 0.035, decay: 0.1,
-        filter: { type: 'bandpass', from: 900, to: 1500, q: 1.2 } });
-      break;
-    case 'stamp':
-      // A low tap with a short noise thump: 0.12 s.
-      tone(context, graph, destination, at, { frequency: 110, to: 70, peak: 0.3, attack: 0.002, hold: 0.01, decay: 0.108 });
-      noise(context, graph, destination, at, { seconds: 0.12, colour: 'pink', seed: 61, peak: 0.15, attack: 0.002, hold: 0.008, decay: 0.11,
-        filter: { type: 'lowpass', from: 1200, q: Math.SQRT1_2 } });
-      break;
-    default:
-      return { nodes: 0, end: at };
+  try {
+    switch (name) {
+      case 'page-turn':
+        // 0.35 s pink noise through a band-pass sweeping up to 2.2 kHz; envelope 10 / 120 / 200 ms.
+        noise(context, graph, destination, at, { seconds: 0.35, colour: 'pink', seed: 11, peak: 0.45, attack: 0.01, hold: 0.12, decay: 0.2,
+          filter: { type: 'bandpass', from: 1300, to: 2200, q: 0.9 } });
+        break;
+      case 'page-settle':
+        // A short low tap: 60 ms.
+        tone(context, graph, destination, at, { frequency: 140, to: 90, peak: 0.28, attack: 0.002, hold: 0.008, decay: 0.05 });
+        noise(context, graph, destination, at, { seconds: 0.06, colour: 'pink', seed: 23, peak: 0.12, attack: 0.002, hold: 0.004, decay: 0.054,
+          filter: { type: 'lowpass', from: 900, q: Math.SQRT1_2 } });
+        break;
+      case 'cover-open':
+      case 'cover-close':
+        // 80 Hz sine with a noise burst, 0.25 s (closing lands a little lower and quicker).
+        tone(context, graph, destination, at, { frequency: name === 'cover-open' ? 80 : 70, peak: 0.3, attack: 0.012, hold: 0.04, decay: 0.198 });
+        noise(context, graph, destination, at, { seconds: 0.25, colour: 'pink', seed: name === 'cover-open' ? 31 : 37, peak: 0.15,
+          attack: name === 'cover-open' ? 0.02 : 0.006, hold: 0.03, decay: name === 'cover-open' ? 0.2 : 0.214, filter: { type: 'lowpass', from: 1600, q: Math.SQRT1_2 } });
+        break;
+      case 'pen':
+        // A 3 ms click and a 1.8 kHz ping decaying over 40 ms.
+        noise(context, graph, destination, at, { seconds: 0.004, colour: 'white', seed: 41, peak: 0.22, attack: 0.0005, hold: 0.0015, decay: 0.001 });
+        tone(context, graph, destination, at, { frequency: 1800, peak: 0.14, attack: 0.001, hold: 0.002, decay: 0.04 });
+        break;
+      case 'flap':
+        // Paper lifting: 0.15 s of band-passed pink noise.
+        noise(context, graph, destination, at, { seconds: 0.15, colour: 'pink', seed: 53, peak: 0.4, attack: 0.015, hold: 0.035, decay: 0.1,
+          filter: { type: 'bandpass', from: 900, to: 1500, q: 1.2 } });
+        break;
+      case 'stamp':
+        // A low tap with a short noise thump: 0.12 s.
+        tone(context, graph, destination, at, { frequency: 110, to: 70, peak: 0.3, attack: 0.002, hold: 0.01, decay: 0.108 });
+        noise(context, graph, destination, at, { seconds: 0.12, colour: 'pink', seed: 61, peak: 0.15, attack: 0.002, hold: 0.008, decay: 0.11,
+          filter: { type: 'lowpass', from: 1200, q: Math.SQRT1_2 } });
+        break;
+      default:
+        return { nodes: 0, end: at };
+    }
+    release(graph);
+    return { nodes: graph.nodes.length, end: at + SFX_SPECS[name].duration };
+  } catch (error) {
+    for (const node of graph.nodes) { try { node.disconnect(); } catch { /* ignore */ } }
+    throw error;
   }
-  release(graph);
-  return { nodes: graph.nodes.length, end: at + SFX_SPECS[name].duration };
 }

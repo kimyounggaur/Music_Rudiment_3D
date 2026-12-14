@@ -18,6 +18,8 @@ export interface PaperMaterial extends MeshStandardMaterial {
   readonly print: Texture | null;
 }
 
+export type PaperResources = Readonly<{ white: DataTexture; clear: DataTexture; fibre: DataTexture; dispose(): void }>;
+
 let sharedWhite: DataTexture | null = null;
 let sharedClear: DataTexture | null = null;
 let sharedFibre: DataTexture | null = null;
@@ -53,8 +55,7 @@ export function createFibreData(size = 256, seed = 7): Uint8Array {
   return data;
 }
 
-function fibreTexture(): DataTexture {
-  if (sharedFibre) return sharedFibre;
+function createFibreTexture(): DataTexture {
   const size = 256;
   const texture = new DataTexture(createFibreData(size), size, size, RedFormat, UnsignedByteType);
   texture.colorSpace = NoColorSpace;
@@ -63,8 +64,27 @@ function fibreTexture(): DataTexture {
   texture.minFilter = LinearMipmapLinearFilter;
   texture.generateMipmaps = true;
   texture.needsUpdate = true;
-  sharedFibre = texture;
   return texture;
+}
+
+function fibreTexture(): DataTexture {
+  if (sharedFibre) return sharedFibre;
+  sharedFibre = createFibreTexture();
+  return sharedFibre;
+}
+
+export function createPaperResources(): PaperResources {
+  const white = solid([255, 255, 255, 255]);
+  const clear = solid([0, 0, 0, 0]);
+  const fibre = createFibreTexture();
+  return {
+    white, clear, fibre,
+    dispose() {
+      white.dispose();
+      clear.dispose();
+      fibre.dispose();
+    },
+  };
 }
 
 export function paperPlaceholders(): { white: DataTexture; clear: DataTexture } {
@@ -86,11 +106,11 @@ export const PAPER_FRAGMENT = /* glsl */`
 #endif
 `;
 
-export function createPaperMaterial(options: Readonly<{ paper?: string; roughness?: number; name?: string }> = {}): PaperMaterial {
-  const { white, clear } = paperPlaceholders();
+export function createPaperMaterial(options: Readonly<{ paper?: string; roughness?: number; name?: string; resources?: PaperResources }> = {}): PaperMaterial {
+  const { white, clear, fibre } = options.resources ?? { ...paperPlaceholders(), fibre: fibreTexture() };
   const uniforms = {
     uPaperState: { value: clear as Texture },
-    uPaperFibre: { value: fibreTexture() as Texture },
+    uPaperFibre: { value: fibre as Texture },
     uPaperColor: { value: new Color(options.paper ?? PAPER_TOKENS.paper) },
     uPaperFibreRepeat: { value: PAPER_TOKENS.fibreRepeat },
     uPaperFibreLow: { value: PAPER_TOKENS.fibreLow },

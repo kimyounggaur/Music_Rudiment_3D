@@ -294,7 +294,7 @@ try {
   const shotTransport = playing ? await page.waitForFunction(() => ['starting', 'playing'].includes(document.querySelector<HTMLElement>('main.book-app')?.dataset.transport ?? ''),
     undefined, { timeout: 15_000, polling: 50 }).then(() => true, () => false) : null;
   if (playing) {
-    // v3 R7: the press that started the music was a pen tap; while music plays, a press makes no pen click.
+    // v3 R7: play/resume omit the pen click so it never overlaps music; while music plays, another press makes no pen click.
     await mirrorClick(page, 'button[data-testid="stop-audio"]');
     const pens = (await sfxLog()).filter(entry => entry.name === 'pen').slice(-2);
     record('R7: pen on a printed control, but not while music plays', pens.length === 2 && pens[0]!.allowed && !pens[1]!.allowed,

@@ -66,11 +66,6 @@ function sheetTexture(spec: StageFlap, page: FlapPage, side: 'front' | 'back'): 
   canvas.height = Math.max(16, Math.round(FLAP.canvasWidth * aspect));
   const context = canvas.getContext('2d');
   if (!context) return null;
-  if (side === 'back') {
-    // Seen from behind and standing up, the sheet shows its texture turned by 180°.
-    context.translate(canvas.width, canvas.height);
-    context.rotate(Math.PI);
-  }
   // Front: the same look as the printed closed flap (warm paper, a fold line along the hinge, the hint).
   // Back: the plain back of the sheet with how to fold it down again.
   context.fillStyle = side === 'front' ? '#f4eee0' : '#e9e0cc';
@@ -81,11 +76,18 @@ function sheetTexture(spec: StageFlap, page: FlapPage, side: 'front' | 'back'): 
   context.setLineDash([7, 6]);
   context.beginPath(); context.moveTo(8, 6); context.lineTo(canvas.width - 8, 6); context.stroke();
   context.setLineDash([]);
+  context.save();
+  if (side === 'back') {
+    // Seen from behind and standing up, row 0 (hinge) is at the bottom while X stays left-to-right: flip Y only.
+    context.translate(0, canvas.height);
+    context.scale(1, -1);
+  }
   context.fillStyle = side === 'front' ? '#6a6f6b' : '#5d5547';
   context.font = `600 ${Math.max(10, Math.round(canvas.height * 0.18))}px "Book Sans", sans-serif`;
   context.textAlign = 'center';
   context.textBaseline = 'middle';
   context.fillText(side === 'front' ? spec.hint : spec.foldHint, canvas.width / 2, canvas.height / 2);
+  context.restore();
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   return texture;
@@ -193,7 +195,11 @@ export function createFlapLayer(): FlapLayer {
           current.from = current.angle;
           current.to = spec.open ? OPEN : 0;
           current.start = now;
-          if (instant) { current.angle = current.to; writeGeometry(current, page); show(current, false); }
+        }
+        if (instant && current.angle !== current.to) {
+          current.angle = current.to;
+          writeGeometry(current, page);
+          show(current, false);
         }
         current.spec = spec;
       }
@@ -201,13 +207,21 @@ export function createFlapLayer(): FlapLayer {
     update(time, pages) {
       let moving = false;
       for (const entry of entries.values()) {
+        const page = pageOf(pages, entry.spec.side);
         const target = entry.to;
         if (entry.angle !== target) {
           const elapsed = held === null ? time - entry.start : held;
           const t = BOOK_MOTION.flap > 0 ? Math.min(1, Math.max(0, elapsed / BOOK_MOTION.flap)) : 1;
           entry.angle = entry.from + (target - entry.from) * smoothStep(t);
           if (t >= 1) entry.angle = target;
-          writeGeometry(entry, pageOf(pages, entry.spec.side));
+          writeGeometry(entry, page);
+        } else if (entry.front.visible) {
+          const pos = entry.geometry.getAttribute('position');
+          const midCol = FLAP.columns >> 1;
+          const uMid = entry.spec.rect.u0 + (entry.spec.rect.u1 - entry.spec.rect.u0) * midCol / FLAP.columns;
+          if (Math.abs(pos.getY(midCol) - (page.surface(uMid) + FLAP.lift)) > 1e-5) {
+            writeGeometry(entry, page);
+          }
         }
         const still = entry.angle === target;
         moving ||= !still;

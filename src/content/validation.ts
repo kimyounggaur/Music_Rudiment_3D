@@ -33,45 +33,48 @@ export function validateEvents(input: unknown, options: Readonly<{ mode?: 'draft
   const ids = new Set<string>();
   const events: MusicEvent[] = [];
   let cursor = frac(0, 1);
-  input.forEach((raw, index) => {
+  for (let index = 0; index < input.length; index += 1) {
     const p = `${path}[${index}]`;
-    const before = errors.length;
-    if (!plain(raw)) { issue(errors, p, 'event', '이벤트 객체가 필요합니다.'); return; }
-    keys(raw, ['id', 'kind', 'onset', 'duration', 'pitch', 'notation'], p, errors);
-    if (!boundedText(raw.id, 80) || !/^[A-Za-z0-9_-]+$/.test(raw.id as string)) issue(errors, `${p}.id`, 'id', 'ID는80자 이하 영문·숫자·밑줄·하이픈이어야 합니다.');
-    else if (ids.has(raw.id)) issue(errors, `${p}.id`, 'duplicate-id', '이벤트 ID가 중복되었습니다.');
+    if (!Object.hasOwn(input, index)) { issue(errors, p, 'event', '이벤트 객체가 필요합니다.'); continue; }
+    const raw = input[index];
+    if (!plain(raw)) { issue(errors, p, 'event', '이벤트 객체가 필요합니다.'); continue; }
+    const local: ValidationIssue[] = [];
+    keys(raw, ['id', 'kind', 'onset', 'duration', 'pitch', 'notation'], p, local);
+    if (!boundedText(raw.id, 80) || !/^[A-Za-z0-9_-]+$/.test(raw.id as string)) issue(local, `${p}.id`, 'id', 'ID는80자 이하 영문·숫자·밑줄·하이픈이어야 합니다.');
+    else if (ids.has(raw.id)) issue(local, `${p}.id`, 'duplicate-id', '이벤트 ID가 중복되었습니다.');
     else ids.add(raw.id);
-    if (raw.kind !== 'note' && raw.kind !== 'rest') issue(errors, `${p}.kind`, 'kind', 'note 또는 rest가 필요합니다.');
-    const onset = fraction(raw.onset, `${p}.onset`, errors);
-    const duration = fraction(raw.duration, `${p}.duration`, errors, true);
-    if (duration && !durationChoices.some(x => eq(x.duration, duration))) issue(errors, `${p}.duration`, 'unsupported-duration', '이 단원은온음표부터16분음표까지 지원합니다.');
-    if (!plain(raw.notation)) issue(errors, `${p}.notation`, 'notation', '음표 표기가 필요합니다.');
+    if (raw.kind !== 'note' && raw.kind !== 'rest') issue(local, `${p}.kind`, 'kind', 'note 또는 rest가 필요합니다.');
+    const onset = fraction(raw.onset, `${p}.onset`, local);
+    const duration = fraction(raw.duration, `${p}.duration`, local, true);
+    if (duration && !durationChoices.some(x => eq(x.duration, duration))) issue(local, `${p}.duration`, 'unsupported-duration', '이 단원은온음표부터16분음표까지 지원합니다.');
+    if (!plain(raw.notation)) issue(local, `${p}.notation`, 'notation', '음표 표기가 필요합니다.');
     else {
-      keys(raw.notation, ['type', 'dots', 'tuplet'], `${p}.notation`, errors);
-      if (raw.notation.dots !== undefined && raw.notation.dots !== 0 || raw.notation.tuplet !== undefined && raw.notation.tuplet !== null) issue(errors, `${p}.notation`, 'pilot-notation', '이 파일럿의 점·셋잇단 표기는 지원하지 않습니다.');
+      keys(raw.notation, ['type', 'dots', 'tuplet'], `${p}.notation`, local);
+      if (raw.notation.dots !== undefined && raw.notation.dots !== 0 || raw.notation.tuplet !== undefined && raw.notation.tuplet !== null) issue(local, `${p}.notation`, 'pilot-notation', '이 파일럿의 점·셋잇단 표기는 지원하지 않습니다.');
       try {
         const written = durationForNotation(raw.notation as Parameters<typeof durationForNotation>[0]);
-        if (duration && !eq(written, duration)) issue(errors, `${p}.notation`, 'notation-duration', '표기와 음가가 다릅니다.');
-      } catch { issue(errors, `${p}.notation`, 'notation', '지원하지 않는 표기입니다.'); }
+        if (duration && !eq(written, duration)) issue(local, `${p}.notation`, 'notation-duration', '표기와 음가가 다릅니다.');
+      } catch { issue(local, `${p}.notation`, 'notation', '지원하지 않는 표기입니다.'); }
     }
-    if (raw.kind === 'rest' && Object.hasOwn(raw, 'pitch')) issue(errors, `${p}.pitch`, 'rest-pitch', '쉼표에는음높이를 저장하지 않습니다.');
+    if (raw.kind === 'rest' && Object.hasOwn(raw, 'pitch')) issue(local, `${p}.pitch`, 'rest-pitch', '쉼표에는음높이를 저장하지 않습니다.');
     if (raw.kind === 'note') {
-      if (!plain(raw.pitch)) issue(errors, `${p}.pitch`, 'note-pitch', '음표에는음높이가 필요합니다.');
+      if (!plain(raw.pitch)) issue(local, `${p}.pitch`, 'note-pitch', '음표에는음높이가 필요합니다.');
       else {
-        keys(raw.pitch, ['step', 'alter', 'octave'], `${p}.pitch`, errors);
-        if (raw.pitch.step !== 'C' || raw.pitch.alter !== 0 || raw.pitch.octave !== 4) issue(errors, `${p}.pitch`, 'pilot-pitch', '첫 단원의음높이는C4로 고정합니다.');
+        keys(raw.pitch, ['step', 'alter', 'octave'], `${p}.pitch`, local);
+        if (raw.pitch.step !== 'C' || raw.pitch.alter !== 0 || raw.pitch.octave !== 4) issue(local, `${p}.pitch`, 'pilot-pitch', '첫 단원의음높이는C4로 고정합니다.');
       }
     }
     if (onset && duration) {
-      if (!eq(onset, cursor)) issue(errors, `${p}.onset`, cmp(onset, cursor) < 0 ? 'overlap' : 'gap', '이벤트는순서대로이어져야 하며 무음은쉼표로 표현합니다.');
+      if (!eq(onset, cursor)) issue(local, `${p}.onset`, cmp(onset, cursor) < 0 ? 'overlap' : 'gap', '이벤트는순서대로이어져야 하며 무음은쉼표로 표현합니다.');
       cursor = add(onset, duration);
-      if (cmp(cursor, options.maxDuration ?? frac(1, 1)) > 0) issue(errors, `${p}.duration`, 'bar-overflow', '한 마디범위를넘었습니다.');
+      if (cmp(cursor, options.maxDuration ?? frac(1, 1)) > 0) issue(local, `${p}.duration`, 'bar-overflow', '한 마디범위를넘었습니다.');
     }
-    if (before === errors.length && onset && duration) {
+    for (const entry of local) issue(errors, entry.path, entry.code, entry.message);
+    if (local.length === 0 && onset && duration) {
       const base = { id: raw.id as string, onset, duration, notation: notationForDuration(duration) };
       events.push(Object.freeze(raw.kind === 'rest' ? { ...base, kind: 'rest' as const } : { ...base, kind: 'note' as const, pitch: Object.freeze({ step: 'C' as const, alter: 0, octave: 4 }) }));
     }
-  });
+  }
   const result = Object.freeze(events);
   return errors.length ? { valid: false, errors } : { valid: true, errors: [], value: result, events: result };
 }
@@ -106,9 +109,11 @@ export function validateLessonContent(input: unknown): ValidationResult<LessonCo
   if (!Array.isArray(input.scenes) || input.scenes.length !== 6) return { valid: false, errors: [...errors, { path: 'lesson.scenes', code: 'scenes', message: '파일럿은여섯장면입니다.' }] };
   const sceneIds = new Set<string>();
   const globalIds = new Set<string>();
-  input.scenes.forEach((raw, index) => {
+  for (let index = 0; index < input.scenes.length; index += 1) {
     const p = `lesson.scenes[${index}]`;
-    if (!plain(raw)) { issue(errors, p, 'scene', '장면객체가필요합니다.'); return; }
+    if (!Object.hasOwn(input.scenes, index)) { issue(errors, p, 'scene', '장면객체가필요합니다.'); continue; }
+    const raw = input.scenes[index];
+    if (!plain(raw)) { issue(errors, p, 'scene', '장면객체가필요합니다.'); continue; }
     keys(raw, ['sceneId', 'title', 'goal', 'question', 'instructions', 'meter', 'tempo', 'lanes', 'task', 'questions', 'teacherGuide', 'alternative', 'completion', 'audio'], p, errors);
     if (raw.sceneId !== `scene-${index + 1}` || sceneIds.has(raw.sceneId as string)) issue(errors, `${p}.sceneId`, 'scene-id', '장면ID나순서를확인하세요.');
     sceneIds.add(raw.sceneId as string);
@@ -136,9 +141,11 @@ export function validateLessonContent(input: unknown): ValidationResult<LessonCo
     if (!Array.isArray(raw.lanes) || raw.lanes.length < 1 || raw.lanes.length > 3) issue(errors, `${p}.lanes`, 'lanes', '1~3개레인이필요합니다.');
     else {
       const laneIds = new Set<string>();
-      raw.lanes.forEach((lane, laneIndex) => {
+      for (let laneIndex = 0; laneIndex < raw.lanes.length; laneIndex += 1) {
         const lp = `${p}.lanes[${laneIndex}]`;
-        if (!plain(lane)) { issue(errors, lp, 'lane', '레인객체가필요합니다.'); return; }
+        if (!Object.hasOwn(raw.lanes, laneIndex)) { issue(errors, lp, 'lane', '레인객체가필요합니다.'); continue; }
+        const lane = raw.lanes[laneIndex];
+        if (!plain(lane)) { issue(errors, lp, 'lane', '레인객체가필요합니다.'); continue; }
         keys(lane, ['laneId', 'label', 'role', 'events'], lp, errors);
         if (!boundedText(lane.laneId, 40) || laneIds.has(lane.laneId as string)) issue(errors, `${lp}.laneId`, 'lane-id', '레인ID를확인하세요.');
         laneIds.add(lane.laneId as string);
@@ -149,14 +156,16 @@ export function validateLessonContent(input: unknown): ValidationResult<LessonCo
           if (globalIds.has(event.id)) issue(errors, `${lp}.events`, 'duplicate-id', '단원내이벤트ID가중복되었습니다.');
           globalIds.add(event.id);
         }
-      });
+      }
     }
     if (!Array.isArray(raw.questions) || raw.questions.length > 10) issue(errors, `${p}.questions`, 'questions', '문항은10개이하여야합니다.');
     else {
       const questionIds = new Set<string>();
-      raw.questions.forEach((question, qi) => {
+      for (let qi = 0; qi < raw.questions.length; qi += 1) {
         const qp = `${p}.questions[${qi}]`;
-        if (!plain(question)) { issue(errors, qp, 'question', '문항객체가필요합니다.'); return; }
+        if (!Object.hasOwn(raw.questions, qi)) { issue(errors, qp, 'question', '문항객체가필요합니다.'); continue; }
+        const question = raw.questions[qi];
+        if (!plain(question)) { issue(errors, qp, 'question', '문항객체가필요합니다.'); continue; }
         keys(question, ['id', 'prompt', 'options', 'correctValue', 'explanation'], qp, errors);
         if (!boundedText(question.id, 80) || questionIds.has(question.id as string)) issue(errors, `${qp}.id`, 'question-id', '문항ID를확인하세요.');
         questionIds.add(question.id as string);
@@ -164,15 +173,17 @@ export function validateLessonContent(input: unknown): ValidationResult<LessonCo
         if (!Array.isArray(question.options) || question.options.length < 2 || question.options.length > 8) issue(errors, `${qp}.options`, 'options', '2~8개선택지가필요합니다.');
         else {
           const values = new Set<string>();
-          question.options.forEach((option, oi) => {
-            if (!plain(option)) { issue(errors, `${qp}.options[${oi}]`, 'option', '선택지객체가필요합니다.'); return; }
+          for (let oi = 0; oi < question.options.length; oi += 1) {
+            if (!Object.hasOwn(question.options, oi)) { issue(errors, `${qp}.options[${oi}]`, 'option', '선택지객체가필요합니다.'); continue; }
+            const option = question.options[oi];
+            if (!plain(option)) { issue(errors, `${qp}.options[${oi}]`, 'option', '선택지객체가필요합니다.'); continue; }
             keys(option, ['value', 'label'], `${qp}.options[${oi}]`, errors);
             if (!boundedText(option.value, 80) || !boundedText(option.label, 500) || values.has(option.value as string)) issue(errors, `${qp}.options[${oi}]`, 'option-fields', '선택지값이나문장을확인하세요.');
             values.add(option.value as string);
-          });
+          }
           if (!values.has(question.correctValue as string)) issue(errors, `${qp}.correctValue`, 'answer-reference', '정답은선택지에있어야합니다.');
         }
-      });
+      }
     }
     if (!plain(raw.teacherGuide)) issue(errors, `${p}.teacherGuide`, 'teacher', '교사안내가필요합니다.');
     else {
@@ -184,6 +195,6 @@ export function validateLessonContent(input: unknown): ValidationResult<LessonCo
       keys(raw.audio, ['instrument', 'narrationAssetId', 'backgroundMusicAssetId'], `${p}.audio`, errors);
       if (raw.audio.instrument !== 'prototype-synth' || raw.audio.narrationAssetId !== null || raw.audio.backgroundMusicAssetId !== null) issue(errors, `${p}.audio`, 'audio-assets', '이단원은합성학습음이며내레이션과BGM은없습니다.');
     }
-  });
+  }
   return errors.length ? { valid: false, errors } : { valid: true, errors: [], value: input as unknown as LessonContent };
 }

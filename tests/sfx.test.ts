@@ -189,3 +189,34 @@ test('R7 sfx: transitions pick the effect; pen waits while music plays and nothi
   assert.equal(sfxAllowed('page-turn', { unlocked: true, musicPlaying: true }), true);
   assert.equal(sfxAllowed('pen', { unlocked: true, musicPlaying: false }), true);
 });
+
+test('R7 sfx: pending resume rejection leaks zero nodes and deferred cover-open plays only on resume success', async () => {
+  let resolveFail!: (value?: void | PromiseLike<void>) => void;
+  let rejectFail!: (reason?: unknown) => void;
+  const failContext = new EngineContext();
+  failContext.resume = () => new Promise<void>((res, rej) => { resolveFail = res; rejectFail = rej; });
+  void resolveFail;
+  const { audio: failing } = engine(failContext);
+  const unlockingFail = failing.unlockFromGesture().catch(() => undefined);
+  const baseFail = failContext.creations;
+  assert.equal(failing.playSfx('cover-open'), true);
+  assert.equal(failContext.creations, baseFail, 'no SFX nodes created on suspended context');
+  rejectFail(new Error('denied'));
+  await unlockingFail;
+  assert.equal(failContext.creations, baseFail, 'failed resume creates zero SFX nodes');
+  failing.dispose();
+
+  let resolveOk!: () => void;
+  const okContext = new EngineContext();
+  okContext.resume = () => new Promise<void>(res => { resolveOk = () => { okContext.state = 'running'; res(); }; });
+  const { audio: succeeding } = engine(okContext);
+  const unlockingOk = succeeding.unlockFromGesture();
+  const baseOk = okContext.creations;
+  assert.equal(succeeding.playSfx('cover-open'), true);
+  assert.equal(okContext.creations, baseOk, 'deferred until context is running');
+  resolveOk();
+  await unlockingOk;
+  assert.ok(okContext.creations > baseOk, 'deferred cover-open plays once resume resolves');
+  assert.ok(okContext.nodes.some(node => node instanceof Source || node instanceof Oscillator), 'deferred cover-open created audio sources');
+  succeeding.dispose();
+});

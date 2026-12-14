@@ -1,4 +1,4 @@
-import { Color, MeshDepthMaterial, MeshStandardMaterial, Vector3 } from 'three';
+import { Color, MeshDepthMaterial, MeshStandardMaterial, RGBADepthPacking, Vector3 } from 'three';
 import { ENVIRONMENT_TOKENS } from '../render/environment.ts';
 
 /**
@@ -123,7 +123,7 @@ export function createPaperFillMaterial(options: PaperFillOptions = {}): PaperFi
 }
 
 export function createPaperFillDepthMaterial(reveal: { value: number }): MeshDepthMaterial {
-  const material = new MeshDepthMaterial();
+  const material = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
   material.name = 'ink-paper-fill-depth';
   material.onBeforeCompile = shader => patchPaperFillDepthShader(shader as unknown as ShaderSource, reveal);
   material.customProgramCacheKey = () => 'v3-paper-fill-depth-1';

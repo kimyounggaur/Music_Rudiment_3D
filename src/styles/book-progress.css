@@ -30,7 +30,7 @@
   line-height: 1.5;
   font-weight: 600;
 }
-.book-page .book-progress-tools p {
+.book-progress-tools p {
   margin: 0 0 9px;
   font-size: 12px;
   line-height: 1.55;
@@ -83,7 +83,7 @@
 .book-progress-confirm dt { font-size: 11px; color: #52676e; }
 .book-progress-confirm dd { margin: 1px 0 0; font-size: 12px; line-height: 1.5; }
 .book-progress-tools .book-progress-delete { color: #7d302b; border-color: #9d6255; }
-.book-page .book-progress-notice { padding: 7px 0; }
+.book-progress-notice { padding: 7px 0; }
 .book-progress-backups {
   max-height: 280px;
   overflow-y: auto;

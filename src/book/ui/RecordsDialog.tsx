@@ -17,6 +17,13 @@ export type RecordsDialogProps = BookProgressToolsProps & Readonly<{
 export function RecordsDialog(props: RecordsDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { open, onOpen } = props;
+  const onCancelImport = useRef(props.onCancelImport);
+  onCancelImport.current = props.onCancelImport;
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !open) onCancelImport.current();
+    wasOpen.current = open;
+  }, [open]);
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
@@ -24,7 +31,9 @@ export function RecordsDialog(props: RecordsDialogProps) {
       // Opening the records stops playback, as the page tools did.
       onOpen();
       if (typeof element.showModal === 'function') element.showModal(); else element.setAttribute('open', '');
-    } else if (!open && element.open) element.close();
+    } else if (!open && element.open) {
+      if (typeof element.close === 'function') element.close(); else element.removeAttribute('open');
+    }
   }, [open, onOpen]);
   // Escape is a cancel request: close through our own state at once. The native 'close' event can
   // arrive late (seen in Chromium on the next input), and until then the book would still treat the

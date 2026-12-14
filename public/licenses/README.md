@@ -24,7 +24,7 @@ VexFlow 프로그램의 [MIT 고지](VexFlow-MIT.txt)와 [저자 목록](VexFlow
 
 Academico의 OFL 적용은 Steinberg 공식 포럼 안내와도 일치한다. 공식 공개 소스 저장소의 존재나 이번 WOFF2와 특정 외부 파일의 바이트 동일성을 확인했다고 주장하지 않는다. [Steinberg Academico 안내](https://forums.steinberg.net/t/academico-open-font-license/114847)
 
-외부 출처 조사 중 `web.click`으로 요청한 `https://github.com/vexflow/vexflow-fonts/tree/main/academico`와 `https://github.com/vexflow/vexflow-fonts/tree/main/bravura`는 각각 `Failed to fetch restricted URL`로 읽기 실패했다. 두 경로는 재시도하거나 다른 경로로 우회하지 않았다. 위 고지는 그 외부 경로에서 받은 내용이 아니라 이미 로컬에 검증돼 있던 패키지의 실제 WOFF2 이름 테이블에서 추출한 전체 원문이다. 따라서 이 조사로 외부 글꼴 저장소 내용까지 확인했다고 보고하지 않는다.
+위 고지는 외부 저장소에서 가져온 것이 아니라 로컬에 설치된 `vexflow` 패키지의 실제 WOFF2 이름 테이블에서 직접 추출한 전체 원문이다. 따라서 이 기록으로 외부 글꼴 저장소 내용까지 확인했다고 주장하지 않는다.
 
 이 기록은 글꼴 고지 조사와 보존 범위다. 앱의 실제 배포·검증 상태는 프로젝트 README와 배포 기록에서 별도로 확인한다. 라이선스 조사를 음악교사 승인이나 교육 효과 검증으로 표시하지 않는다.
 

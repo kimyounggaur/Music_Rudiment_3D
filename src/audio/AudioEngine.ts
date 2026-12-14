@@ -206,6 +206,7 @@ export class AudioEngine {
   }
 
   play(input: AudioSnapshot, options: { loop?: boolean; revision?: number } = {}): Promise<PlaybackSnapshot> {
+    this.refresh();
     if (this.state === 'starting' && this.pending) return this.pending;
     if (this.state === 'playing') return Promise.resolve(this.getPlaybackSnapshot());
     this.cancelSession();
@@ -429,6 +430,7 @@ export class AudioEngine {
   stop(reason = 'user-stop'): void {
     ++this.request; this.pending = null;
     this.state = 'stopping'; this.cancelSession();
+    this.error = null;
     this.state = this.disposed || this.context?.state === 'closed' ? 'unavailable' : this.context?.state === 'running' ? 'ready' : 'locked';
     if (this.options.rendering === 'buffer') this.loop = false;
     this.lastStopReason = reason;
@@ -460,14 +462,8 @@ export class AudioEngine {
     }
   }
 
-  /**
-   * v3 R7: play a procedural effect on the effects channel. It never creates or resumes the context,
-   * so nothing sounds before the reader's first gesture; muted, disabled or interrupted → no nodes.
-   */
-  playSfx(name: string, when?: number): boolean {
-    const context = this.context;
-    if (this.disposed || !context || !this.master || this.muted || !this.effectsEnabled) return false;
-    if (context.state !== 'running' && !this.resumePending) return false;
+  private runSfx(name: string, context: AudioContextLike, when?: number): boolean {
+    if (this.disposed || this.context !== context || context.state !== 'running' || !this.master || this.muted || !this.effectsEnabled) return false;
     if (!this.effects) {
       this.effects = context.createGain();
       this.effects.gain.setValueAtTime(1, context.currentTime);
@@ -475,6 +471,21 @@ export class AudioEngine {
     }
     try { return this.options.sfx(name, context, this.effects, Math.max(when ?? context.currentTime, context.currentTime)) > 0; }
     catch { return false; }
+  }
+
+  /**
+   * v3 R7: play a procedural effect on the effects channel. It never creates or resumes the context,
+   * so nothing sounds before the reader's first gesture; muted, disabled or interrupted → no nodes.
+   */
+  playSfx(name: string, when?: number): boolean {
+    const context = this.context;
+    if (this.disposed || !context || !this.master || this.muted || !this.effectsEnabled) return false;
+    if (context.state === 'running') return this.runSfx(name, context, when);
+    if (this.resumePending) {
+      void this.resumePending.then(() => { this.runSfx(name, context); }, () => undefined);
+      return true;
+    }
+    return false;
   }
 
   /** v3 R7: the reader's effects setting (the toolbar '소리' mutes music and effects together). */
@@ -517,17 +528,15 @@ export class AudioEngine {
   private position(session: Session): number {
     if (session.pausedOffset !== null) return session.pausedOffset;
     const now = this.context?.currentTime ?? session.segmentStart;
-    const elapsed = now < session.segmentStart ? session.segmentOffset : Math.max(0, now - session.startTime);
+    if (now < session.segmentStart) return session.segmentOffset;
     const cycle = this.loop ? this.cycleAt(session, now) : 0;
-    let position = this.loop ? elapsed % session.logicalDuration : elapsed;
+    const origin = session.startTime + cycle * session.logicalDuration;
+    let position = Math.max(0, now - origin);
     // Subtracting large AudioContext times can put an exact boundary just below
     // its event. Compare the same absolute appointments used by the scheduler.
-    if (now >= session.segmentStart) {
-      const origin = session.startTime + cycle * session.logicalDuration;
-      for (const event of session.snapshot.events) {
-        const onset = seconds(event.onset, session.snapshot.tempo);
-        if (now >= origin + onset && position < onset) position = onset;
-      }
+    for (const event of session.snapshot.events) {
+      const onset = seconds(event.onset, session.snapshot.tempo);
+      if (now >= origin + onset && position < onset) position = onset;
     }
     return Math.min(session.logicalDuration, position);
   }
@@ -543,7 +552,9 @@ export class AudioEngine {
     this.stop('dispose'); this.disposed = true;
     this.listeners.clear();
     this.context?.removeEventListener?.('statechange', this.stateChange);
-    try { this.learning?.disconnect(); this.effects?.disconnect(); this.master?.disconnect(); } catch { /* already disconnected */ }
+    try { this.learning?.disconnect(); } catch { /* already disconnected */ }
+    try { this.effects?.disconnect(); } catch { /* already disconnected */ }
+    try { this.master?.disconnect(); } catch { /* already disconnected */ }
     const closing = this.context?.close?.(); closing?.catch(() => undefined);
     this.context = null; this.master = null; this.learning = null; this.effects = null; this.state = 'unavailable';
   }

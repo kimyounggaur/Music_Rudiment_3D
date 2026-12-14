@@ -54,7 +54,7 @@ test('the accessible mirror lists every printed control once, with the 2D test i
   for (const spread of BOOK_MANIFEST) {
     const lesson = reduceLesson(createLessonState(), { type: 'navigate', sceneId: spread.sceneId });
     for (const pageId of [spread.leftPageId, spread.rightPageId]) {
-      const hints = { [`${spread.sceneId}/questions`]: 1, [`${spread.sceneId}/alternative`]: 1 };
+      const hints = { [`${spread.sceneId}/answer`]: 1, [`${spread.sceneId}/alternative`]: 1 };
       const layout = layoutPage(pageSpecFor(pageId), contextFor(pageId, lesson, { hints }), stubServices);
       const listed = mirrorControls(layout);
       assert.equal(new Set(listed.map(hotspot => hotspot.id)).size, listed.length, `${pageId}: duplicate mirror control`);

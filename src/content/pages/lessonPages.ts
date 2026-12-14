@@ -90,7 +90,7 @@ function splitControls(): PageBlock[] {
   const pattern = (context: PageContext) => current(context).patterns[current(context).activeLaneId];
   const canSplit = (context: PageContext) => { const selected = events(context)[selectedIndex(context)]; return !!selected && !eq(selected.duration, frac(1, 16)); };
   return [
-    { kind: 'paragraph', style: 'body', live: true, text: context => {
+    { kind: 'paragraph', style: 'body', id: 'split-selection', live: true, text: context => {
       const index = selectedIndex(context), selected = events(context)[index];
       return selected ? `${index + 1}번째 ${durationLabel(selected.duration, selected.kind)} 선택` : '왼쪽 목록에서 음표를 선택하세요.';
     } },
@@ -125,11 +125,11 @@ function combinationControls(): PageBlock[] {
       { id: 'undo', label: '되돌리기', icon: 'undo', command: lesson({ type: 'undo' }), enabled: context => editable(context) && !!pattern(context)?.past.length },
       { id: 'redo', label: '다시 하기', icon: 'redo', command: lesson({ type: 'redo' }), enabled: context => editable(context) && !!pattern(context)?.future.length },
     ] },
-    ...scene.lanes.map((lane): PageBlock => ({ kind: 'paragraph', style: 'caption', live: lane.laneId === 'A', text: context => {
+    ...scene.lanes.map((lane): PageBlock => ({ kind: 'paragraph', style: 'caption', id: `task-assessment-${lane.laneId}`, live: true, text: context => {
       const assessment = currentAssessment(context.lesson, 'scene-3', lane.laneId);
       return `과제 ${lane.laneId} · 현재 ${assessment.total.n}/${assessment.total.d} / 목표 1/2 — ${assessment.message}`;
     } })),
-    { kind: 'paragraph', style: 'body', text: context => isSceneComplete(context.lesson, 'scene-3') ? '세 과제의 현재 조건을 모두 만족했어요.' : '각 과제의 길이와 종류 조건을 확인해 보세요.' },
+    { kind: 'paragraph', style: 'body', id: 'scene-3-status', live: true, text: context => isSceneComplete(context.lesson, 'scene-3') ? '세 과제의 현재 조건을 모두 만족했어요.' : '각 과제의 길이와 종류 조건을 확인해 보세요.' },
     { kind: 'stampSlot', id: 'scene-3', label: '세 과제 확인', stamped: context => isSceneComplete(context.lesson, 'scene-3') },
   ];
 }
@@ -138,7 +138,7 @@ function restControls(): PageBlock[] {
   const selected = (context: PageContext) => events(context).find(event => event.id === current(context).selectedEventId);
   const pattern = (context: PageContext) => current(context).patterns[current(context).activeLaneId];
   return [
-    { kind: 'paragraph', style: 'body', live: true, text: context => { const event = selected(context); return event ? `${durationLabel(event.duration, event.kind)} 선택 · 길이 ${event.duration.n}/${event.duration.d}` : '왼쪽 목록에서 음표나 쉼표를 선택하세요.'; } },
+    { kind: 'paragraph', style: 'body', id: 'rest-selection', live: true, text: context => { const event = selected(context); return event ? `${durationLabel(event.duration, event.kind)} 선택 · 길이 ${event.duration.n}/${event.duration.d}` : '왼쪽 목록에서 음표나 쉼표를 선택하세요.'; } },
     { kind: 'buttons', id: 'edit', label: '음표와 쉼표 바꾸기', compact: true, buttons: [
       { id: 'toggle', label: context => selected(context)?.kind === 'rest' ? '같은 길이 음표로 바꾸기' : '같은 길이 쉼표로 바꾸기', icon: 'toggle',
         command: lesson({ type: 'toggle' }), enabled: context => editable(context) && !!selected(context) },
@@ -199,11 +199,11 @@ function compositionChecks(): PageBlock[] {
         { label: `쉼표 ${assessment.rests}개 / 1개 이상`, done: assessment.rests >= 1 },
       ];
     } },
-    { kind: 'paragraph', style: 'caption', live: true, text: context => currentAssessment(context.lesson, 'scene-6').message },
+    { kind: 'paragraph', style: 'caption', id: 'scene-6-assessment', live: true, text: context => currentAssessment(context.lesson, 'scene-6').message },
     { kind: 'checkbox', id: 'explain', label: '길이와 쉼표의 시간을 설명했어요 (자기 확인)', checked: context => current(context).explanationSelfCheck,
       command: context => lesson({ type: 'explain', checked: !current(context).explanationSelfCheck }), enabled: editable },
     { kind: 'paragraph', style: 'note', text: '설명은 종이나 말로 해 보세요. 자유 문장을 자동 채점하지 않아요. 같은 길이의 음표와 쉼표는 음가 한 종류로 세요.' },
-    { kind: 'paragraph', style: 'body', live: true, text: context => {
+    { kind: 'paragraph', style: 'body', id: 'scene-6-status', live: true, text: context => {
       const complete = isSceneComplete(context.lesson, 'scene-6');
       return complete ? '나의 한 마디 완성! 현재 세 조건과 설명 자기 확인을 만족했어요.'
         : currentAssessment(context.lesson, 'scene-6').success ? '음악 조건을 만족했어요. 이유를 설명하고 자기 확인해 보세요.' : '현재 리듬의 세 조건을 확인해 보세요. 빈 초안은 아직 정답이 아니에요.';
@@ -236,8 +236,8 @@ function rightPage(sceneId: SceneId): PageSpec {
   if (sceneId === 'scene-5') blocks.push(...tempoControls());
   if (sceneId === 'scene-6') blocks.push(...compositionControls());
   blocks.push(
-    { kind: 'paragraph', style: 'caption', tone: 'accent', live: true, text: context => context.playback.error ? `${context.playback.error} ${PAGE_TEXT.soundless}` : '' },
-    { kind: 'paragraph', style: 'caption', tone: 'blue', live: true, text: context => context.lesson.currentSceneId === sceneId ? context.lesson.feedback : '' },
+    { kind: 'paragraph', style: 'caption', tone: 'accent', id: `${sceneId}-audio-error`, live: true, text: context => context.playback.error ? `${context.playback.error} ${PAGE_TEXT.soundless}` : '' },
+    { kind: 'paragraph', style: 'caption', tone: 'blue', id: `${sceneId}-feedback`, live: true, text: context => context.lesson.currentSceneId === sceneId ? context.lesson.feedback : '' },
     { kind: 'flap', id: 'alternative', hintKey: `${sceneId}/alternative`, label: PAGE_TEXT.alternative, blocks: [
       { kind: 'paragraph', style: 'body', text: scene.alternative },
       ...(sceneId === 'scene-1' ? [{ kind: 'buttons', id: 'observe', label: '설명 확인', compact: true, buttons: [{

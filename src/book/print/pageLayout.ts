@@ -189,7 +189,10 @@ function layoutBlocks(builder: Builder, blocks: readonly PageBlock[], cursor: Cu
         const style = block.style ?? 'body';
         const token = PRINT_TYPE[style];
         const text = resolve(block.text, context);
-        if (!text) break;
+        if (!text) {
+          if (block.live && block.id) mirror.push({ kind: 'text', text: '', live: true, id: block.id });
+          break;
+        }
         builder.items.push({ kind: 'text', lines: builder.textBlock(cursor, text, token, { color: block.tone ? toneColor(block.tone) : undefined }) });
         cursor.y += builder.gap(style === 'lead' ? 0.8 : 0.45);
         mirror.push({ kind: 'text', text, live: block.live, id: block.id });
@@ -240,7 +243,7 @@ function layoutBlocks(builder: Builder, blocks: readonly PageBlock[], cursor: Cu
       case 'buttons': {
         const group: MirrorNode[] = [];
         layoutButtons(builder, block, cursor, group);
-        mirror.push({ kind: 'group', label: block.label, role: 'group', children: group, instrument: block.id !== 'listen' });
+        mirror.push({ kind: 'group', label: block.label, role: 'group', children: group, instrument: block.id !== 'listen' && block.id !== 'closing' && block.id !== 'observe' });
         cursor.y += builder.gap(0.55);
         break;
       }
@@ -381,9 +384,10 @@ function layoutBlocks(builder: Builder, blocks: readonly PageBlock[], cursor: Cu
         } else if (open) {
           const top = cursor.y;
           cursor.y += builder.gap(0.4);
+          const beforeItems = builder.items.length;
           const inner: MirrorNode[] = [];
           layoutBlocks(builder, block.blocks, cursor, inner);
-          builder.items.push({ kind: 'flapPanel', rect: { x: builder.left, y: top - builder.gap(0.3), w: builder.width, h: cursor.y - top + builder.gap(0.3) } });
+          builder.items.splice(beforeItems, 0, { kind: 'flapPanel', rect: { x: builder.left, y: top - builder.gap(0.3), w: builder.width, h: cursor.y - top + builder.gap(0.3) } });
           children.push(...inner);
           cursor.y += builder.gap(0.4);
         }
@@ -417,10 +421,12 @@ function layoutBlocks(builder: Builder, blocks: readonly PageBlock[], cursor: Cu
         const size = 96 * builder.s;
         const rect = { x: builder.right - size, y: cursor.y, w: size, h: size };
         const font = builder.font(PRINT_TYPE.meta);
-        builder.items.push({ kind: 'stampSlot', rect, stamped, label: [{ text: block.label, x: rect.x, baseline: rect.y + size + 22 * builder.s, font, color: PRINT_COLORS.muted }] });
+        const labelWidth = services.measure(block.label, font);
+        const labelX = Math.max(builder.left, Math.min(builder.right - labelWidth, rect.x + (size - labelWidth) / 2));
+        builder.items.push({ kind: 'stampSlot', rect, stamped, label: [{ text: block.label, x: labelX, baseline: rect.y + size + 22 * builder.s, font, color: PRINT_COLORS.muted }] });
         builder.stamps.push({ id: block.id, rect, stamped });
         cursor.y += size + 30 * builder.s;
-        if (stamped) mirror.push({ kind: 'text', text: `${block.label} 확인 도장이 찍혔어요.` });
+        mirror.push({ kind: 'text', id: `stamp-${block.id}`, live: true, text: stamped ? `${block.label} 확인 도장이 찍혔어요.` : '' });
         break;
       }
     }

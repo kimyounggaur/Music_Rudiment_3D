@@ -1,6 +1,6 @@
 import {
   Color, DataTexture, ExtrudeGeometry, Fog, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, Mesh,
-  MeshStandardMaterial, NoColorSpace, Object3D, PlaneGeometry, PMREMGenerator, RepeatWrapping, RGBAFormat,
+  MeshStandardMaterial, NoColorSpace, Object3D, PlaneGeometry, PMREMGenerator, RedFormat, RepeatWrapping, RGBAFormat,
   Scene, Shape, SpotLight, SRGBColorSpace, UnsignedByteType, Vector3, WebGLRenderer,
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -29,7 +29,8 @@ export function createLinenData(size = 512, seed = 11): Uint8Array {
   const warp = Array.from({ length: threads }, () => 0.93 + random() * 0.07);
   const weft = Array.from({ length: threads }, () => 0.93 + random() * 0.07);
   const slubs = Array.from({ length: threads }, () => ({ start: random() * size, length: 12 + random() * 40, gain: 0.03 + random() * 0.05 }));
-  const base = new Color(ENVIRONMENT_TOKENS.desk.linen);
+  const base = { r: 0, g: 0, b: 0 };
+  new Color(ENVIRONMENT_TOKENS.desk.linen).getRGB(base, SRGBColorSpace);
   const data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) {
     const tx = Math.floor(x / pitch), ty = Math.floor(y / pitch);
@@ -72,16 +73,19 @@ function roundedRectangle(width: number, depth: number, radius: number): Shape {
 export interface BookEnvironment {
   readonly key: SpotLight;
   readonly objects: readonly Object3D[];
+  updateFog(cameraDistance: number): void;
   dispose(): void;
 }
 
 export function createBookEnvironment(renderer: WebGLRenderer, scene: Scene, quality: QualityTier): BookEnvironment {
   const tokens = ENVIRONMENT_TOKENS;
   scene.background = new Color(tokens.background);
-  scene.fog = new Fog(tokens.background, 20, 46);
+  const fog = new Fog(tokens.background, 20, 46);
+  scene.fog = fog;
   const pmrem = new PMREMGenerator(renderer);
   const room = new RoomEnvironment();
-  const environment = pmrem.fromScene(room, 0.04).texture;
+  const pmremTarget = pmrem.fromScene(room, 0.04);
+  const environment = pmremTarget.texture;
   room.dispose();
   pmrem.dispose();
   scene.environment = environment;
@@ -91,7 +95,9 @@ export function createBookEnvironment(renderer: WebGLRenderer, scene: Scene, qua
   const linen = createLinenData(size);
   const color = new DataTexture(linen, size, size, RGBAFormat, UnsignedByteType);
   color.colorSpace = SRGBColorSpace;
-  const bump = new DataTexture(linen, size, size, RGBAFormat, UnsignedByteType);
+  const bumpData = new Uint8Array(size * size);
+  for (let i = 0; i < bumpData.length; i += 1) bumpData[i] = linen[i * 4 + 3]!;
+  const bump = new DataTexture(bumpData, size, size, RedFormat, UnsignedByteType);
   bump.colorSpace = NoColorSpace;
   for (const texture of [color, bump]) {
     texture.wrapS = texture.wrapT = RepeatWrapping;
@@ -140,12 +146,20 @@ export function createBookEnvironment(renderer: WebGLRenderer, scene: Scene, qua
   scene.add(...objects);
   return {
     key, objects,
+    updateFog(cameraDistance: number) {
+      if (!Number.isFinite(cameraDistance)) return;
+      const near = Math.max(20, cameraDistance + 7.5);
+      fog.near = near;
+      fog.far = Math.max(46, near + 26);
+    },
     dispose() {
       scene.remove(...objects);
       key.shadow.map?.dispose();
+      key.dispose();
+      hemisphere.dispose();
       deskGeometry.dispose(); deskMaterial.dispose(); color.dispose(); bump.dispose();
       matGeometry.dispose(); matMaterial.dispose();
-      environment.dispose();
+      pmremTarget.dispose();
       if (scene.environment === environment) scene.environment = null;
       scene.fog = null;
     },

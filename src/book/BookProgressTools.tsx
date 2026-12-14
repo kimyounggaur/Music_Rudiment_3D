@@ -95,7 +95,7 @@ export function BookProgressContent(props: BookProgressToolsProps) {
       if (url) {
         const completedUrl = url;
         // Let the browser consume the download URL before releasing its memory.
-        globalThis.setTimeout(() => URL.revokeObjectURL(completedUrl), 0);
+        globalThis.setTimeout(() => URL.revokeObjectURL(completedUrl), 1000);
       }
     }
   };
@@ -156,7 +156,7 @@ export function BookProgressContent(props: BookProgressToolsProps) {
           <textarea ref={exportText} id={`${id}-export`} value={props.exportedText} readOnly spellCheck={false} rows={4} />
           <div className="book-progress-actions">
             <button type="button" className="book-text-button"
-              onClick={() => download(props.exportedText, 'music-rudiment-progress-v2.json')}>현재 기록 내려받기</button>
+              onClick={() => download(props.exportedText, 'music-rudiment-progress-v3.json')}>현재 기록 내려받기</button>
             <button type="button" className="book-text-button"
               onClick={() => selectText(exportText.current)}>전체 선택</button>
           </div>

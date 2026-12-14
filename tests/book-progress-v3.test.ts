@@ -197,3 +197,27 @@ test('R7 v3: backups list every kept source; delete removes every owned key (v1â
   assert.equal(storage.data.get('other-app'), 'keep');
   assert.equal(loadBookProgressV3(storage).status, 'empty', 'no resurrection from any version');
 });
+
+test('R7 v3: migration write failure preserves sourceRaw and failed v1 import rolls back tentative v1 backup', () => {
+  const quota = new MemoryStorage();
+  const raw2 = JSON.stringify(v2());
+  quota.data.set(BOOK_STORAGE_KEY, raw2);
+  quota.failWrite.add(BOOK_V3_STORAGE_KEY);
+  const blocked = loadBookProgressV3(quota);
+  assert.equal(blocked.status, 'blocked');
+  assert.equal(blocked.sourceRaw, raw2);
+
+  const storage = new MemoryStorage();
+  const learning = serializeLearning(lesson());
+  const legacyRawA = JSON.stringify(createProgress({ savedAt, studentPatterns: learning.studentPatterns, sceneProgress: learning.sceneProgress,
+    supportLevel: learning.supportLevel, attempts: {}, hints: {}, preferences: { ...preferences, currentSceneId: 'scene-1' } }));
+  const legacyRawB = JSON.stringify(createProgress({ savedAt, studentPatterns: learning.studentPatterns, sceneProgress: learning.sceneProgress,
+    supportLevel: 2, attempts: {}, hints: {}, preferences: { ...preferences, currentSceneId: 'scene-2' } }));
+  const previewA = value(parseBookImportV3(legacyRawA));
+  storage.failWrite.add(BOOK_V3_STORAGE_KEY);
+  assert.equal(commitBookImportV3(previewA, storage, null).ok, false);
+  assert.equal(storage.data.has(BOOK_V1_BACKUP_KEY), false, 'tentative v1 backup rolled back on import failure');
+  storage.failWrite.clear();
+  const previewB = value(parseBookImportV3(legacyRawB));
+  assert.equal(commitBookImportV3(previewB, storage, null).ok, true);
+});

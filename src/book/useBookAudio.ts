@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { RefObject } from 'react';
 import type { AudioEngine, PlaybackSnapshot } from '../audio/AudioEngine.ts';
 import { TransportAdapter } from '../audio/TransportAdapter.ts';
+import type { SceneId } from '../content/types.ts';
 import { frac } from '../domain/index.ts';
 import { sceneEvents } from '../lesson/controller.ts';
 import type { LessonState } from '../lesson/controller.ts';
@@ -18,6 +19,7 @@ export interface BookAudioOptions {
   book: BookState;
   lesson: LessonState;
   onFrame?(snapshot: PlaybackSnapshot | null, laneId: string | null): void;
+  onListenComplete?(info: Readonly<{ sceneId: SceneId; laneId: string; sessionId: number }>): void;
 }
 
 export interface BookAudio {
@@ -43,6 +45,9 @@ export function useBookAudio(options: BookAudioOptions): BookAudio {
   const latest = useRef(options);
   const mounted = useRef(false);
   const owner = useRef<BookAudioOwner | null>(null);
+  const volumeRef = useRef(0.6);
+  const audibleRef = useRef(true);
+  const listenTarget = useRef<{ candidate: BookAudioOwner; sceneId: SceneId; laneId: string; sessionId: number | null } | null>(null);
   const operationSequence = useRef(0);
   const pending = useRef<{ owner: BookAudioOwner; id: number; promise: Promise<PlaybackSnapshot | null> } | null>(null);
   const frame = useRef<number | null>(null);
@@ -66,6 +71,7 @@ export function useBookAudio(options: BookAudioOptions): BookAudio {
     operationSequence.current += 1;
     pending.current = null;
     owner.current = null;
+    listenTarget.current = null;
     cancelFrame();
     const engine = audioRef.current;
     if (!engine) return;
@@ -80,6 +86,23 @@ export function useBookAudio(options: BookAudioOptions): BookAudio {
     return mounted.current && visible() && audioOwnerIsCurrent(candidate, book, lesson);
   }, []);
 
+  const checkListenCompletion = useCallback((candidate: BookAudioOwner, snapshot: PlaybackSnapshot) => {
+    const target = listenTarget.current;
+    if (!target || target.candidate !== candidate) return;
+    if (snapshot.muted || !audibleRef.current) {
+      listenTarget.current = null;
+      return;
+    }
+    if (target.sessionId === null && snapshot.sessionId !== null) {
+      target.sessionId = snapshot.sessionId;
+    }
+    if (target.sessionId !== null && snapshot.lastCompletedSessionId === target.sessionId && snapshot.lastStopReason === 'natural-end') {
+      const { sceneId, laneId, sessionId } = target as { sceneId: SceneId; laneId: string; sessionId: number };
+      listenTarget.current = null;
+      latest.current.onListenComplete?.({ sceneId, laneId, sessionId });
+    }
+  }, []);
+
   const startFrames = useCallback((candidate: BookAudioOwner, engine: AudioEngine) => {
     cancelFrame();
     const tick = () => {
@@ -88,31 +111,35 @@ export function useBookAudio(options: BookAudioOptions): BookAudio {
       if (!isCurrent(candidate)) { stop('book-owner-changed'); return; }
       const snapshot = engine.getPlaybackSnapshot();
       if (!retained(snapshot)) owner.current = null;
+      checkListenCompletion(candidate, snapshot);
       publish(snapshot, candidate.laneId);
       if (running(snapshot) && owner.current === candidate) frame.current = requestAnimationFrame(tick);
     };
     frame.current = requestAnimationFrame(tick);
-  }, [cancelFrame, isCurrent, publish, stop]);
+  }, [cancelFrame, checkListenCompletion, isCurrent, publish, stop]);
 
   const trackOperation = useCallback((candidate: BookAudioOwner, engine: AudioEngine,
     operation: Promise<PlaybackSnapshot>): Promise<PlaybackSnapshot | null> => {
     const id = ++operationSequence.current;
     const initial = engine.getPlaybackSnapshot();
+    checkListenCompletion(candidate, initial);
     publish(initial, candidate.laneId);
     if (running(initial)) startFrames(candidate, engine);
-    const promise = operation.then(() => {
+    const promise = operation.then((result) => {
       // Pause may retain the owner but invalidate this starting operation. A late
       // resolution must not replace its frozen position or a newer resume.
       if (id !== operationSequence.current || owner.current !== candidate || audioRef.current !== engine || !mounted.current) return null;
       if (!isCurrent(candidate)) { stop('stale-play'); return null; }
+      checkListenCompletion(candidate, result);
       const snapshot = engine.getPlaybackSnapshot();
       if (!retained(snapshot)) { owner.current = null; cancelFrame(); }
+      checkListenCompletion(candidate, snapshot);
       publish(snapshot, candidate.laneId);
       return snapshot;
     }).finally(() => { if (pending.current?.id === id) pending.current = null; });
     pending.current = { owner: candidate, id, promise };
     return promise;
-  }, [cancelFrame, isCurrent, publish, startFrames, stop]);
+  }, [cancelFrame, checkListenCompletion, isCurrent, publish, startFrames, stop]);
 
   const play = useCallback((laneId: string): Promise<PlaybackSnapshot | null> => {
     const engine = audioRef.current;
@@ -135,6 +162,7 @@ export function useBookAudio(options: BookAudioOptions): BookAudio {
     }
     stop('lane-change');
     owner.current = candidate;
+    listenTarget.current = audibleRef.current ? { candidate, sceneId: spread.sceneId, laneId, sessionId: null } : null;
     // Invoke directly in the click/key handler; do not defer gesture unlock to
     // an effect. AudioEngine makes its own immutable validated event snapshot.
     const operation = engine.play({ events, tempo: { bpm: candidate.tempo, unit: frac(1, 4) }, logicalDuration: lessonPlaybackDuration(lesson, spread.sceneId, laneId) }, { loop: false, revision: candidate.revision });
@@ -174,16 +202,23 @@ export function useBookAudio(options: BookAudioOptions): BookAudio {
   const toggleMute = useCallback(() => {
     const engine = audioRef.current;
     if (!engine) return;
-    engine.setMuted(!engine.getPlaybackSnapshot().muted);
+    const nextMuted = !engine.getPlaybackSnapshot().muted;
+    engine.setMuted(nextMuted);
+    audibleRef.current = !nextMuted && volumeRef.current > 0;
+    if (!audibleRef.current) listenTarget.current = null;
     publish(engine.getPlaybackSnapshot(), owner.current?.laneId ?? null);
   }, [publish]);
 
   const setPreferences = useCallback((preferences: Readonly<{ muted: boolean; volume: number; sfx?: boolean }>) => {
     const engine = audioRef.current;
     if (!engine) return;
+    const safeVolume = Number.isFinite(preferences.volume) ? Math.max(0, Math.min(1, preferences.volume)) : 0.6;
+    volumeRef.current = safeVolume;
+    audibleRef.current = !preferences.muted && safeVolume > 0;
+    if (!audibleRef.current) listenTarget.current = null;
     // These setters store values without creating/unlocking an AudioContext.
     engine.setMuted(preferences.muted);
-    engine.setChannelGain('master', preferences.volume);
+    engine.setChannelGain('master', safeVolume);
     engine.setSfxEnabled(preferences.sfx ?? true);
     publish(engine.getPlaybackSnapshot(), owner.current?.laneId ?? null);
   }, [publish]);
@@ -208,6 +243,7 @@ export function useBookAudio(options: BookAudioOptions): BookAudio {
         operationSequence.current += 1;
         pending.current = null;
         owner.current = null;
+        listenTarget.current = null;
         cancelFrame();
       }
       publish(snapshot, owner.current?.laneId ?? null);

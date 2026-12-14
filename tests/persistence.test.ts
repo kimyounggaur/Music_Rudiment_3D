@@ -131,3 +131,14 @@ test('all six real content scenes serialize as valid progress without merging co
     assert.equal(reloaded.value.studentPatterns['scene-6/main'].length, 0);
   }
 });
+test('sparse arrays are rejected in validateProgress', () => {
+  const valid = sample();
+  const sparseEvents = new Array(2);
+  sparseEvents[0] = valid.studentPatterns['scene-6/main'][0];
+  const bad = { ...valid, studentPatterns: { ...valid.studentPatterns, 'scene-6/main': sparseEvents } };
+  assert.equal(validateProgress(bad).ok, false);
+  const sparseObserved = new Array(2);
+  sparseObserved[0] = '1/4';
+  const badObs = { ...valid, sceneProgress: { 'scene-1': { answers: {}, observedDurations: sparseObserved, observedLanes: {}, explanationSelfCheck: false } } };
+  assert.equal(validateProgress(badObs).ok, false);
+});
